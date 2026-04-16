@@ -1,16 +1,25 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/admin_guard.dart';
 import '../services/event_service.dart';
 import 'location_form_screen.dart';
 
-class ManageLocationsScreen extends StatefulWidget {
+class ManageLocationsScreen extends StatelessWidget {
   const ManageLocationsScreen({super.key});
 
   @override
-  State<ManageLocationsScreen> createState() => _ManageLocationsScreenState();
+  Widget build(BuildContext context) =>
+      AdminGuard(child: const _ManageLocationsView());
 }
 
-class _ManageLocationsScreenState extends State<ManageLocationsScreen> {
+class _ManageLocationsView extends StatefulWidget {
+  const _ManageLocationsView();
+
+  @override
+  State<_ManageLocationsView> createState() => _ManageLocationsScreenState();
+}
+
+class _ManageLocationsScreenState extends State<_ManageLocationsView> {
   final EventService _eventService = EventService();
   bool _isLoading = true;
   List<Map<String, dynamic>> _locations = [];
@@ -111,7 +120,7 @@ class _ManageLocationsScreenState extends State<ManageLocationsScreen> {
                     leading: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.blue.withOpacity(0.1),
+                        color: Colors.blue.withValues(alpha: 0.1),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(Icons.location_on, color: Colors.blue),

@@ -32,7 +32,8 @@ class DivisionService {
       
       return data?['division_id'] as int?;
     } catch (e) {
-      // If error or no profile, return null so we can handle it (e.g. show modal)
+      // Debug log agar error RLS 42P17 atau network tidak lenyap tertelan catch
+      debugPrint('Error getting User Division ID: $e');
       return null;
     }
   }
@@ -203,17 +204,130 @@ class DivisionService {
   }
 
   /// Get list of users who have read the message (last_read_at >= message_time)
-  Future<List<Map<String, dynamic>>> getMessageReadBy(int divisionId, DateTime messageTime) async {
+  Future<List<Map<String, dynamic>>> getMessageReadBy(
+      int divisionId, DateTime messageTime) async {
     try {
       final data = await _supabase
           .from('division_chat_reads')
           .select('user_id, last_read_at, profiles(full_name, avatar_url)')
           .eq('division_id', divisionId)
           .gte('last_read_at', messageTime.toIso8601String());
-      
       return List<Map<String, dynamic>>.from(data);
     } catch (e) {
       return [];
     }
   }
+
+  // ─── Division Notes (Supabase) ──────────────────────────────────────────
+
+
+  Future<List<Map<String, dynamic>>> getNotes(int divisionId) async {
+    try {
+      final data = await _supabase
+          .from('division_notes')
+          .select('*')
+          .eq('division_id', divisionId)
+          .order('created_at', ascending: false);
+      return List<Map<String, dynamic>>.from(data);
+    } catch (e) {
+      debugPrint('getNotes error: $e');
+      return [];
+    }
+  }
+
+  Future<Map<String, dynamic>?> createNote({
+    required int divisionId,
+    required String title,
+    required String content,
+    required int type, // 0=notulensi, 1=todo, 2=ide
+  }) async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) throw Exception('User not logged in');
+    try {
+      final data = await _supabase.from('division_notes').insert({
+        'division_id': divisionId,
+        'created_by': user.id,
+        'title': title,
+        'content': content,
+        'type': type,
+        'is_done': false,
+      }).select().single();
+      return data;
+    } catch (e) {
+      throw Exception('Failed to create note: $e');
+    }
+  }
+
+  Future<void> updateNote(
+    String id, {
+    String? title,
+    String? content,
+    bool? isDone,
+  }) async {
+    final updates = <String, dynamic>{};
+    if (title != null) updates['title'] = title;
+    if (content != null) updates['content'] = content;
+    if (isDone != null) updates['is_done'] = isDone;
+    try {
+      await _supabase.from('division_notes').update(updates).eq('id', id);
+    } catch (e) {
+      throw Exception('Failed to update note: $e');
+    }
+  }
+
+  Future<void> deleteNote(String id) async {
+    try {
+      await _supabase.from('division_notes').delete().eq('id', id);
+    } catch (e) {
+      throw Exception('Failed to delete note: $e');
+    }
+  }
+
+  // ─── Division Kas (Supabase) ─────────────────────────────────────────────
+
+  Future<List<Map<String, dynamic>>> getKas(int divisionId) async {
+    try {
+      final data = await _supabase
+          .from('division_kas')
+          .select('*')
+          .eq('division_id', divisionId)
+          .order('date', ascending: false);
+      return List<Map<String, dynamic>>.from(data);
+    } catch (e) {
+      debugPrint('getKas error: $e');
+      return [];
+    }
+  }
+
+  Future<Map<String, dynamic>?> createKas({
+    required int divisionId,
+    required String label,
+    required double amount,
+    required int type, // 0=masuk, 1=keluar
+  }) async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) throw Exception('User not logged in');
+    try {
+      final data = await _supabase.from('division_kas').insert({
+        'division_id': divisionId,
+        'created_by': user.id,
+        'label': label,
+        'amount': amount,
+        'type': type,
+        'date': DateTime.now().toIso8601String(),
+      }).select().single();
+      return data;
+    } catch (e) {
+      throw Exception('Failed to create kas entry: $e');
+    }
+  }
+
+  Future<void> deleteKas(String id) async {
+    try {
+      await _supabase.from('division_kas').delete().eq('id', id);
+    } catch (e) {
+      throw Exception('Failed to delete kas entry: $e');
+    }
+  }
 }
+

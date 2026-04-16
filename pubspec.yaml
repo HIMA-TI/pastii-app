@@ -36,6 +36,9 @@ dependencies:
   supabase_flutter: ^2.8.3
   google_sign_in: ^6.1.6
   local_auth: ^2.1.8
+  firebase_core: ^3.11.0
+  firebase_messaging: ^15.2.10
+  flutter_local_notifications: ^18.0.1
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -51,6 +54,10 @@ dependencies:
   share_plus: ^10.0.0
   path_provider: ^2.1.1
   gal: ^2.3.0
+  flutter_dotenv: ^6.0.0
+  flutter_riverpod: ^3.3.1
+  http: ^1.6.0
+
 
 dev_dependencies:
   flutter_test:
@@ -68,15 +75,15 @@ dev_dependencies:
 flutter_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/icons/logo.png"
+  image_path: "assets/icons/pastii-logo.png"
   min_sdk_android: 21
   remove_alpha_ios: true
 
 flutter_native_splash:
   color: "#FFFFFF"
-  image: assets/icons/logo.png
+  image: assets/icons/pastii-logo.png
   android_12:
-    image: assets/icons/logo.png
+    image: assets/icons/pastii-logo.png
     icon_background_color: "#FFFFFF"
 
 # For information on the generic Dart part of this file, see the
@@ -93,6 +100,7 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/icons/
+    - .env
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

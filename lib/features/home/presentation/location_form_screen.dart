@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:http/http.dart' as http; // Assuming http is transitive or available
+import 'package:http/http.dart' as http;
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/custom_success_modal.dart';
 import '../services/event_service.dart';
 
 class LocationFormScreen extends StatefulWidget {
@@ -32,7 +33,7 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
   // Map related
   final MapController _mapController = MapController();
   LatLng _currentCenter = const LatLng(-6.9744, 108.4878); // Default to Uniku
-  double _currentZoom = 15.0;
+  final double _currentZoom = 15.0;
 
   bool _isLoading = false;
 
@@ -142,10 +143,14 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Location saved successfully!'), backgroundColor: Colors.green),
+        await CustomSuccessModal.show(
+          context,
+          title: widget.location == null ? 'Lokasi Berhasil Ditambahkan! 📍' : 'Lokasi Berhasil Diperbarui! ✅',
+          message: widget.location == null
+              ? 'Lokasi baru sudah tersimpan dan siap digunakan untuk event.'
+              : 'Perubahan lokasi telah berhasil disimpan.',
+          onClosed: () => Navigator.pop(context, true),
         );
-        Navigator.pop(context, true); // Return true to refresh
       }
     } catch (e) {
       if (mounted) {
@@ -259,7 +264,7 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
                                   point: _currentCenter,
                                   radius: _currentRadius,
                                   useRadiusInMeter: true,
-                                  color: Colors.blue.withOpacity(0.2),
+                                  color: Colors.blue.withValues(alpha: 0.2),
                                   borderColor: Colors.blue,
                                   borderStrokeWidth: 1,
                                 ),

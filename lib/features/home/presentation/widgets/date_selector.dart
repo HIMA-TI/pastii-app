@@ -16,7 +16,7 @@ class DateSelector extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: dates.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 16),
+        separatorBuilder: (_, _) => const SizedBox(width: 16),
         itemBuilder: (context, index) {
           final date = dates[index];
           final isSelected = index == 1; // Today is selected (index 1)
@@ -43,7 +43,7 @@ class DateSelector extends StatelessWidget {
                 Text(
                   DateFormat('E').format(date),
                   style: AppTheme.textTheme.bodyMedium?.copyWith(
-                    color: isSelected ? Colors.white.withOpacity(0.8) : Colors.grey,
+                    color: isSelected ? Colors.white.withValues(alpha: 0.8) : Colors.grey,
                   ),
                 ),
               ],

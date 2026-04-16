@@ -5,7 +5,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../../core/theme/theme.dart';
-import 'widgets/slide_action_button.dart';
+import '../../../../core/theme/tech_pattern_painter.dart';
+import '../../../../core/widgets/custom_success_modal.dart';
 import 'widgets/slide_action_button.dart';
 import '../services/event_service.dart';
 import '../../../../core/services/notification_service.dart';
@@ -33,8 +34,8 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   String? _userAvatarUrl;
 
   // Attendance State
-  Map<String, dynamic>? _attendanceData;
   bool _isLoadingAttendance = true;
+  Map<String, dynamic>? _attendanceData;
 
   // Event Location (Default to FKOM if null)
   late final LatLng _eventLocation;
@@ -46,9 +47,24 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   void initState() {
     super.initState();
     _initUserInfo();
-    _initLocation();
+    _initEventLocationData(); // Initialize LatLng synchronously
     _checkAttendanceStatus();
     _syncOfflineData();
+  }
+
+  void _initEventLocationData() {
+    // Parse location from event data (joined from locations table)
+    final locationData = widget.event['locations'];
+    final double? lat = locationData?['latitude'];
+    final double? lng = locationData?['longitude'];
+    _radiusMeters = locationData?['radius_meters'] ?? 100;
+
+    if (lat != null && lng != null) {
+      _eventLocation = LatLng(lat, lng);
+    } else {
+      // Fallback: FKOM Uniku
+      _eventLocation = const LatLng(-6.975806, 108.477500);
+    }
   }
 
   void _initUserInfo() {
@@ -75,6 +91,33 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         _attendanceData = data;
         _isLoadingAttendance = false;
       });
+
+      // ── LOGIC: Determine if we need live tracking ──
+      final bool requiresCheckout = widget.event['requires_checkout'] ?? false;
+      final bool isCheckedOut = data?['check_out_time'] != null;
+      final String currentStatus = data?['status'] ?? 'NONE';
+
+      bool needsLiveTracking = true;
+      if (data != null) {
+        // If already permission/absent, no need tracking
+        if (currentStatus == 'PERMIT' || currentStatus == 'IZIN' || currentStatus == 'ABSENT') {
+          needsLiveTracking = false;
+        } 
+        // If checked in and doesnt need checkout, no need tracking
+        else if (!requiresCheckout) {
+          needsLiveTracking = false;
+        }
+        // If already checked out, no need tracking
+        else if (isCheckedOut) {
+          needsLiveTracking = false;
+        }
+      }
+
+      if (needsLiveTracking) {
+         _initLocation(); // Start GPS only if needed
+      } else {
+         if (mounted) setState(() { _isCheckingLocation = false; });
+      }
     }
   }
 
@@ -85,19 +128,6 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   }
 
   void _initLocation() {
-    // Parse location from event data (joined from locations table)
-    final locationData = widget.event['locations'];
-    final double? lat = locationData?['latitude'];
-    final double? lng = locationData?['longitude'];
-    _radiusMeters = locationData?['radius_meters'] ?? 100;
-
-    if (lat != null && lng != null) {
-      _eventLocation = LatLng(lat, lng);
-    } else {
-      // Fallback: FKOM Uniku
-      _eventLocation = const LatLng(-6.975806, 108.477500);
-    }
-
     _startListeningToLocationUpdates();
   }
 
@@ -110,16 +140,30 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) throw 'Location permissions are denied';
+        if (permission == LocationPermission.denied) throw 'Izin lokasi ditolak.';
       }
-      if (permission == LocationPermission.deniedForever) throw 'Location permissions are permanently denied.';
+      if (permission == LocationPermission.deniedForever) {
+        throw 'Izin lokasi ditolak permanen. Buka setting HP kamu ya!';
+      }
       
-      // 2. Start Stream
-      // distanceFilter: 5 means update only if moved 5 meters. Best practice for battery.
+      // 2. Fast initial fix: try last known position first for instant response
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null && mounted) {
+        _updateLocationState(lastKnown);
+      }
+
+      // 3. Start Stream with timeout for first fix
       const LocationSettings locationSettings = LocationSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 5,
       );
+
+      // Timeout: if no accurate fix in 5 sec, stop loading indicator
+      Future.delayed(const Duration(seconds: 5), () {
+        if (mounted && _isCheckingLocation) {
+          setState(() { _isCheckingLocation = false; });
+        }
+      });
 
       _positionStreamSubscription = Geolocator.getPositionStream(locationSettings: locationSettings).listen(
         (Position position) {
@@ -137,9 +181,12 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _locationError = e.toString();
+          _locationError = e.toString().replaceAll('Exception: ', '');
           _isCheckingLocation = false;
         });
+        if (e.toString().contains('permanen')) {
+           _showPermissionDeniedDialog();
+        }
       }
     }
   }
@@ -190,15 +237,35 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       }
   }
 
-  // Legacy manual check removed/replaced
-  Future<void> _checkUserLocation() async {
-     // Just force update if needed, but stream handles it.
-     // We can keep this for the Refresh button if we want to keep it as a fallback, 
-     // but the requirement said "dont use refresh button".
-     // So we'll just restart the listener if called.
-     await _positionStreamSubscription?.cancel();
-     _startListeningToLocationUpdates();
+  void _showPermissionDeniedDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Izin Lokasi Diperlukan', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text('Kamu perlu memberikan izin lokasi agar bisa absen. Buka pengaturan aplikasi untuk mengizinkan.'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Geolocator.openAppSettings();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryColor,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Buka Pengaturan'),
+          ),
+        ],
+      ),
+    );
   }
+
 
   Future<String?> _showReasonDialog({required String title, required String hint}) async {
     String? reason;
@@ -323,27 +390,30 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         );
         
         if (context.mounted) {
+            String title = '';
             String message = '';
-            Color color = Colors.green;
 
-            if (result == 'SUCCESS') {
-              if (status == 'PRESENT') {
-                 message = 'Mantap, Udah Absen! 🎉';
-              } else if (status == 'LATE') {
-                 message = 'Udah Absen (Telat), Thanks alasannya! ⏱️';
-                 color = Colors.orange;
-              } else {
-                 message = 'Izin diterima, GWS/Semangat ya! 📩';
-                 color = Colors.blue;
-              }
+            if (result == 'SUCCESS_PRESENT') {
+               title = 'Yeay, Hadir Ontime! 🎉';
+               message = 'Kamu berhasil absen tepat waktu. Semangat acaranya!';
+            } else if (result == 'SUCCESS_LATE') {
+               title = 'Absen Telat Tervalidasi ⏱️';
+               message = 'Kamu berhasil absen, tapi tercatat terlambat. Besok lebih ontime ya!';
+            } else if (result == 'SUCCESS_PERMIT') {
+               title = 'Izin Tercatat 📩';
+               message = 'Izinmu sudah tercatat di server. GWS/Semangat ya!';
             } else if (result == 'OFFLINE') {
-               message = 'Yah Offline. Simpen dulu ya, nanti dikirim! 📡';
-               color = Colors.orange;
+               title = 'Tersimpan Offline 📡';
+               message = 'Jaringan tidak tersedia. Data kamu akan otomatis terkirim saat online kembali.';
             }
 
-            ScaffoldMessenger.of(context).showSnackBar(
-               SnackBar(content: Text(message), backgroundColor: color),
-            );
+            if (title.isNotEmpty) {
+              await CustomSuccessModal.show(
+                context,
+                title: title,
+                message: message,
+              );
+            }
             
             // Refresh State
            await _checkAttendanceStatus();
@@ -413,12 +483,11 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         );
         
         if (context.mounted) {
-           if (result == 'SUCCESS') {
-             ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Sipp, Hati-hati di jalan ya! 👋'),
-                  backgroundColor: Colors.blue,
-                ),
+           if (result == 'SUCCESS_CHECKOUT') {
+             await CustomSuccessModal.show(
+               context,
+               title: 'Check-out Berhasil! 👋',
+               message: 'Terima kasih sudah hadir! Hati-hati di jalan ya.',
              );
            }
             // Refresh State
@@ -450,7 +519,6 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     // Status Logic
     String statusText;
     Color statusColor;
-    bool isEventActive = false;
 
     if (now.isBefore(startTime)) {
       statusText = 'BELUM MULAI';
@@ -459,7 +527,6 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
       statusText = 'UDAH TUTUP';
       statusColor = Colors.grey;
     } else {
-      isEventActive = true;
       final lateThreshold = startTime.add(Duration(minutes: toleranceParams));
       if (now.isAfter(lateThreshold)) {
         statusText = 'TELAT';
@@ -473,285 +540,540 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     final dateString = DateFormat('EEEE, d MMMM yyyy', 'id').format(startTime);
     final timeString = '${DateFormat('HH:mm').format(startTime)} - ${DateFormat('HH:mm').format(endTime)}';
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
+    return Container(
+      color: AppTheme.primaryColor,
+      child: CustomPaint(
+        painter: TechPatternPainter(
+          color: Colors.white.withValues(alpha: 0.05),
+        ),
+        child: Scaffold(
         backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: const BackButton(color: Colors.black87),
-        centerTitle: true,
-        title: Text('Detail Kegiatan', style: AppTheme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold)),
-      ),
-      body: Stack(
-        children: [
-          SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header Card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
-                        blurRadius: 20,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: statusColor.withOpacity(0.1),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          type == 'RAPAT' ? Icons.groups_rounded : Icons.work_rounded,
-                          color: statusColor,
-                          size: 48,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: statusColor.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          statusText,
-                          style: TextStyle(
-                            color: statusColor,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
+        body: SafeArea(
+          bottom: false,
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  // ── Dark Green Header ──
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                    child: Row(
+                      children: [
+                        // Back button
+                        GestureDetector(
+                          onTap: () => Navigator.pop(context),
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.15),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.arrow_back_ios_new_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Action Buttons
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            onPressed: _addToCalendar, 
-                            icon: const Icon(Icons.calendar_month_rounded, color: Colors.blue),
-                            tooltip: 'Masukin Kalender',
-                            style: IconButton.styleFrom(backgroundColor: Colors.blue.withOpacity(0.1)),
-                          ),
-                          const SizedBox(width: 16),
-                          IconButton(
-                            onPressed: _setReminder, 
-                            icon: const Icon(Icons.alarm_rounded, color: Colors.orange),
-                            tooltip: 'Ingetin Gw',
-                            style: IconButton.styleFrom(backgroundColor: Colors.orange.withOpacity(0.1)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Location Map Section
-                Text('Posisi?', style: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                Container(
-                  height: 250,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.grey[200]!),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10),
-                    ],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    children: [
-                      FlutterMap(
-                        options: MapOptions(
-                          initialCenter: _eventLocation,
-                          initialZoom: 16.0,
-                        ),
-                        children: [
-                          TileLayer(
-                            urlTemplate: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-                            subdomains: const ['a', 'b', 'c'],
-                            userAgentPackageName: 'com.ghiffa.hima_ti_uniku',
-                          ),
-                          CircleLayer(
-                            circles: [
-                              CircleMarker(
-                                point: _eventLocation,
-                                color: Colors.blue.withOpacity(0.1),
-                                borderColor: Colors.blue,
-                                borderStrokeWidth: 2,
-                                radius: _radiusMeters.toDouble(), // Display radius in meters (approximation)
-                                useRadiusInMeter: true,
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  height: 1.2,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                            ],
-                          ),
-                          MarkerLayer(
-                            markers: [
-                              Marker(
-                                point: _eventLocation,
-                                width: 40,
-                                height: 40,
-                                child: const Icon(Icons.location_on, color: Colors.red, size: 40),
-                              ),
-                                if (_currentPosition != null)
-                                  Marker(
-                                    point: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
-                                    width: 48, // Slightly larger for avatar
-                                    height: 48,
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        shape: BoxShape.circle,
-                                        boxShadow: [
-                                          BoxShadow(
-                                            blurRadius: 8, 
-                                            color: Colors.black.withOpacity(0.3),
-                                            offset: const Offset(0, 2),
-                                          )
-                                        ],
-                                        border: Border.all(color: Colors.white, width: 2),
-                                      ),
-                                      child: CircleAvatar(
-                                        backgroundColor: Colors.blue,
-                                        backgroundImage: _userAvatarUrl != null 
-                                            ? NetworkImage(_userAvatarUrl!) 
-                                            : null,
-                                        child: _userAvatarUrl == null 
-                                            ? const Icon(Icons.person, color: Colors.white, size: 24) 
-                                            : null,
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: statusColor.withValues(alpha: 0.25),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                          color: statusColor.withValues(alpha: 0.5)),
+                                    ),
+                                    child: Text(
+                                      statusText,
+                                      style: TextStyle(
+                                        color: statusColor == AppTheme.primaryColor
+                                            ? Colors.white
+                                            : statusColor,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11,
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      type == 'RAPAT' ? 'Rapat' : 'Event',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(alpha: 0.9),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
-                        ],
-                      ),
-                      // Distance Overlay
-                      Positioned(
-                        bottom: 16,
-                        left: 16,
-                        right: 16,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [BoxShadow(blurRadius: 10, color: Colors.black12)],
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _isWithinRange ? Icons.check_circle : Icons.error,
-                                color: _isWithinRange ? Colors.green : Colors.red,
+                        ),
+                        // Quick action buttons
+                        Column(
+                          children: [
+                            GestureDetector(
+                              onTap: _addToCalendar,
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.15),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                    Icons.calendar_month_rounded,
+                                    color: Colors.white,
+                                    size: 18),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
+                            ),
+                            const SizedBox(height: 6),
+                            GestureDetector(
+                              onTap: _setReminder,
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.15),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.alarm_rounded,
+                                    color: Colors.white, size: 18),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // ── White Rounded Sheet ──
+                  Expanded(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF0F4F8),
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(32)),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(32)),
+                        child: SingleChildScrollView(
+                          padding:
+                              const EdgeInsets.fromLTRB(20, 24, 20, 180),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // ── Date & Time Card ──
+                              _infoCard(
+                                child: Row(
                                   children: [
-                                    Text(
-                                      _isCheckingLocation ? 'Nyari lokasi lo...' :
-                                      _locationError != null ? _locationError! :
-                                      _isWithinRange ? 'Sipp, posisi aman!' : 'Kejauhan bos, deketan lagi!',
-                                      style: const TextStyle(fontWeight: FontWeight.bold),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
+                                    Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.primaryColor
+                                            .withValues(alpha: 0.1),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                          Icons.calendar_today_rounded,
+                                          color: AppTheme.primaryColor,
+                                          size: 20),
                                     ),
-                                    if (!_isCheckingLocation && _locationError == null)
-                                    Text(
-                                      'Jarak: ${_distanceInMeters.toStringAsFixed(0)}m (Max ${_radiusMeters}m)',
-                                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(dateString,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 15,
+                                                  color: Colors.black87)),
+                                          const SizedBox(height: 2),
+                                          Text(timeString,
+                                              style: TextStyle(
+                                                  color: Colors.grey[500],
+                                                  fontSize: 13)),
+                                        ],
+                                      ),
                                     ),
                                   ],
+                                ),
+                              ),
+
+                              const SizedBox(height: 16),
+
+                              // ── Map Section ──
+                              Text(
+                                  _attendanceData != null ? 'Lokasi Absen Terdeteksi' : 'Lokasi Kegiatan',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: Colors.black87)),
+                              const SizedBox(height: 10),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(20),
+                                child: SizedBox(
+                                  height: 220,
+                                  child: Stack(
+                                    children: [
+                                      FlutterMap(
+                                        key: ValueKey(_attendanceData != null),
+                                        options: MapOptions(
+                                          initialCenter: (_attendanceData != null && 
+                                                          _attendanceData!['latitude'] != null && 
+                                                          _attendanceData!['longitude'] != null)
+                                              ? LatLng(_attendanceData!['latitude'] as double, _attendanceData!['longitude'] as double)
+                                              : _eventLocation,
+                                          initialZoom: 16.0,
+                                          interactionOptions: InteractionOptions(
+                                            flags: _attendanceData != null 
+                                                ? InteractiveFlag.none 
+                                                : InteractiveFlag.all,
+                                          ),
+                                        ),
+                                        children: [
+                                          TileLayer(
+                                            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                            userAgentPackageName: 'com.ghiffa.hima_ti_uniku',
+                                          ),
+                                          if (_attendanceData == null)
+                                            CircleLayer(
+                                              circles: [
+                                                CircleMarker(
+                                                  point: _eventLocation,
+                                                  color: Colors.blue
+                                                      .withValues(alpha: 0.1),
+                                                  borderColor: Colors.blue,
+                                                  borderStrokeWidth: 2,
+                                                  radius:
+                                                      _radiusMeters.toDouble(),
+                                                  useRadiusInMeter: true,
+                                                ),
+                                              ],
+                                            ),
+                                          MarkerLayer(
+                                            markers: [
+                                              if (_attendanceData == null)
+                                                Marker(
+                                                  point: _eventLocation,
+                                                  width: 40,
+                                                  height: 40,
+                                                  child: const Icon(
+                                                      Icons.location_on,
+                                                      color: Colors.red,
+                                                      size: 40),
+                                                ),
+                                              if (_attendanceData != null && _attendanceData!['latitude'] != null)
+                                                Marker(
+                                                  point: LatLng(
+                                                      (_attendanceData!['latitude'] as num).toDouble(), 
+                                                      (_attendanceData!['longitude'] as num).toDouble()
+                                                  ),
+                                                  width: 45,
+                                                  height: 45,
+                                                  child: const Icon(
+                                                      Icons.location_pin,
+                                                      color: Colors.redAccent,
+                                                      size: 45),
+                                                ),
+                                              if (_currentPosition != null && _attendanceData == null)
+                                                Marker(
+                                                  point: LatLng(
+                                                      _currentPosition!
+                                                          .latitude,
+                                                      _currentPosition!
+                                                          .longitude),
+                                                  width: 48,
+                                                  height: 48,
+                                                  child: Container(
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.white,
+                                                      shape: BoxShape.circle,
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          blurRadius: 8,
+                                                          color: Colors.black
+                                                              .withValues(alpha: 
+                                                                  0.3),
+                                                          offset:
+                                                              const Offset(
+                                                                  0, 2),
+                                                        ),
+                                                      ],
+                                                      border: Border.all(
+                                                          color: Colors.white,
+                                                          width: 2),
+                                                    ),
+                                                    child: CircleAvatar(
+                                                      backgroundColor:
+                                                          Colors.blue,
+                                                      backgroundImage:
+                                                          _userAvatarUrl !=
+                                                                  null
+                                                              ? NetworkImage(
+                                                                  _userAvatarUrl!)
+                                                              : null,
+                                                      child: _userAvatarUrl ==
+                                                              null
+                                                          ? const Icon(
+                                                              Icons.person,
+                                                              color:
+                                                                  Colors.white,
+                                                              size: 24)
+                                                          : null,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      // ── Distance Overlay: only show in LIVE mode ──
+                                      if (_attendanceData == null)
+                                       Positioned(
+                                        bottom: 10,
+                                        left: 10,
+                                        right: 10,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 14, vertical: 10),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            boxShadow: const [
+                                              BoxShadow(
+                                                  blurRadius: 10,
+                                                  color: Colors.black12)
+                                            ],
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                _isWithinRange
+                                                    ? Icons
+                                                        .check_circle_rounded
+                                                    : Icons.error_rounded,
+                                                color: _isWithinRange
+                                                    ? Colors.green
+                                                    : Colors.red,
+                                                size: 20,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      _isCheckingLocation
+                                                          ? 'Nyari lokasi lo...'
+                                                          : _locationError !=
+                                                                  null
+                                                              ? _locationError!
+                                                              : _isWithinRange
+                                                                  ? 'Posisi aman, siap absen!'
+                                                                  : 'Kejauhan bos, deketan lagi!',
+                                                      style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          fontSize: 13),
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                    if (!_isCheckingLocation &&
+                                                        _locationError == null)
+                                                      Text(
+                                                        'Jarak: ${_distanceInMeters.toStringAsFixed(0)}m (Maks ${_radiusMeters}m)',
+                                                        style: TextStyle(
+                                                            color: Colors
+                                                                .grey[500],
+                                                            fontSize: 11),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      // ── Readonly Badge: shown in READONLY mode ──
+                                      if (_attendanceData != null)
+                                        Positioned(
+                                          bottom: 10,
+                                          left: 10,
+                                          right: 10,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 10),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              boxShadow: const [
+                                                BoxShadow(
+                                                    blurRadius: 10,
+                                                    color: Colors.black12)
+                                              ],
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                const Icon(
+                                                  Icons.lock_rounded,
+                                                  color: AppTheme.primaryColor,
+                                                  size: 20,
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment.start,
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      const Text(
+                                                        'Lokasi absen terkunci',
+                                                        style: TextStyle(
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                            fontSize: 13),
+                                                      ),
+                                                      if (_attendanceData!['latitude'] != null)
+                                                        Text(
+                                                          '${(_attendanceData!['latitude'] as double).toStringAsFixed(5)}, ${(_attendanceData!['longitude'] as double).toStringAsFixed(5)}',
+                                                          style: TextStyle(
+                                                              color:
+                                                                  Colors.grey[500],
+                                                              fontSize: 11),
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+
+                              if (_attendanceData != null && _attendanceData!['latitude'] != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8, left: 4),
+                                  child: Text(
+                                    'Koordinat: ${_attendanceData!['latitude']}, ${_attendanceData!['longitude']}',
+                                    style: TextStyle(
+                                      color: Colors.grey[600],
+                                      fontSize: 11,
+                                      fontStyle: FontStyle.italic,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+
+                              const SizedBox(height: 16),
+
+                              // ── Description Card ──
+                              const Text('Deskripsi',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: Colors.black87)),
+                              const SizedBox(height: 10),
+                              _infoCard(
+                                child: Text(
+                                  description,
+                                  style: TextStyle(
+                                      color: Colors.grey[700],
+                                      height: 1.6,
+                                      fontSize: 14),
                                 ),
                               ),
                             ],
                           ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
+              ),
 
-                const SizedBox(height: 24),
-
-                // Info Section
-                Text('When yh', style: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey[100]!),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.calendar_today_rounded, color: Colors.grey, size: 20),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(dateString, style: const TextStyle(fontWeight: FontWeight.bold)),
-                            Text(timeString, style: TextStyle(color: Colors.grey[500], fontSize: 12)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                
-                const SizedBox(height: 24),
-
-                Text('Detailnya Nih', style: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey[100]!),
-                  ),
-                  child: Text(
-                    description,
-                    style: const TextStyle(color: Colors.black87, height: 1.5),
-                  ),
-                ),
-                
-                const SizedBox(height: 160), 
-              ],
-            ),
+              // ── Bottom Attendance Action ──
+              if (!_isLoadingAttendance) _buildBottomAction(),
+            ],
           ),
-          
-           if (_isLoadingAttendance) 
-             const SizedBox.shrink()
-           else 
-             _buildBottomAction(),
+        ),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoCard({required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey[200]!),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildFinishedBadge(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(color: Colors.green, borderRadius: BorderRadius.circular(16)),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.check_circle, color: Colors.white),
+          const SizedBox(width: 12),
+          Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
         ],
       ),
     );
@@ -762,6 +1084,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         final bool requiresCheckout = widget.event['requires_checkout'] ?? false;
         final bool isCheckedOut = _attendanceData!['check_out_time'] != null;
         final bool isPending = _attendanceData!['is_pending'] == true;
+        final String currentStatus = _attendanceData!['status'] ?? 'UNKNOWN';
 
         if (isPending) {
            return Positioned(
@@ -781,42 +1104,28 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
            );
         } 
         
-        if (requiresCheckout && !isCheckedOut) {
-           // Checkout Logic - Only enable if within range
-           return Positioned(
-             left: 24, right: 24, bottom: 32,
-             child: AnimatedOpacity(
-               duration: const Duration(milliseconds: 300),
-               opacity: _isWithinRange ? 1.0 : 0.5,
-               child: AbsorbPointer(
-                 absorbing: !_isWithinRange,
-                 child: SlideActionButton(
-                   text: _isWithinRange ? 'Geser Buat Keluar' : 'Merapat Dulu Bos (Out)',
-                   onSlideComplete: () => _handleCheckOut(context),
-                   isCheckIn: false, 
-                 ),
-               ),
-             ),
-           );
-        }
+        final checkOutWidget = AnimatedOpacity(
+          duration: const Duration(milliseconds: 300),
+          opacity: _isWithinRange ? 1.0 : 0.5,
+          child: AbsorbPointer(
+            absorbing: !_isWithinRange,
+            child: SlideActionButton(
+              text: _isWithinRange ? 'Geser Buat Keluar' : 'Merapat Dulu Bos (Out)',
+              onSlideComplete: () => _handleCheckOut(context),
+              isCheckIn: false, 
+            ),
+          ),
+        );
 
         return Positioned(
           left: 24, right: 24, bottom: 32,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: BoxDecoration(color: Colors.green, borderRadius: BorderRadius.circular(16)),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 12),
-                Text(
-                  isCheckedOut ? 'UDAH KELAR 👋' : 'UDAH ABSEN (${_attendanceData!['status']})',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ],
-            ),
-          ),
+          child: switch (currentStatus) {
+             'PERMIT' || 'IZIN' || 'ABSENT' => _buildFinishedBadge('UDAH SELESAI / IZIN 👋'),
+             'PRESENT' || 'LATE' => (requiresCheckout && !isCheckedOut) 
+                 ? checkOutWidget 
+                 : _buildFinishedBadge(isCheckedOut ? 'UDAH KELAR 👋' : 'UDAH ABSEN ($currentStatus)'),
+             _ => const SizedBox.shrink(),
+          },
         );
      }
 

@@ -24,12 +24,25 @@ class _SplashScreenState extends State<SplashScreen> {
     
     if (mounted) {
       if (session != null) {
-        // User is logged in, verify identity locally
-        Navigator.of(context).pushReplacementNamed('/login');
+        // Check profile status
+        final email = session.user.email ?? '';
+        final status = await AuthService().getUserStatus(session.user.id, email);
+        if (!mounted) return;
+
+        if (status == 'PENDING') {
+          Navigator.of(context).pushReplacementNamed('/pending');
+        } else if (status == 'SUSPENDED') {
+          Navigator.of(context).pushReplacementNamed('/suspended');
+        } else {
+          // ACTIVE -> verify identity locally
+          Navigator.of(context).pushReplacementNamed('/login');
+        }
       } else {
         // Check if first time
         final prefs = await SharedPreferences.getInstance();
         final isFirstTime = prefs.getBool('is_first_time') ?? true;
+
+        if (!mounted) return;
 
         if (isFirstTime) {
           Navigator.of(context).pushReplacementNamed('/onboarding');
@@ -50,7 +63,7 @@ class _SplashScreenState extends State<SplashScreen> {
           children: [
             // Assuming asset logo exists based on pubspec
             Image(
-                image: AssetImage('assets/icons/logo.png'), 
+                image: AssetImage('assets/icons/pastii-logo.png'), 
                 width: 120, 
                 height: 120,
             ),

@@ -22,60 +22,72 @@ class AttendanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        // No shadow in reference, clean look? Or subtle shadow.
-        // Reference has very subtle shadow or outline.
-        border: Border.all(color: Colors.grey[100]!),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey[200]!),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisSize: MainAxisSize.min,
         children: [
+          // Top Row: Icon + Title + Menu
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
                   color: iconBgColor,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
-                  icon,
-                  color: iconColor,
-                  size: 20,
-                ),
+                child: Icon(icon, color: iconColor, size: 16),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
                   style: AppTheme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: Colors.grey[600],
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          
+          const SizedBox(height: 12),
+
+          // Middle Row: Value
           Text(
             value,
-            style: AppTheme.textTheme.bodyLarge?.copyWith(
+            style: AppTheme.textTheme.displayMedium?.copyWith(
               fontWeight: FontWeight.bold,
-              fontSize: 18,
+              fontSize: 28,
               color: Colors.black87,
             ),
           ),
+          
           const SizedBox(height: 4),
+
+          // Bottom Row: Subtitle
           Text(
             subtitle,
             style: AppTheme.textTheme.bodyMedium?.copyWith(
               fontSize: 12,
               color: Colors.grey[500],
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),

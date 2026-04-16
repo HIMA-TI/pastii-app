@@ -116,7 +116,7 @@ class _DivisionChatSectionState extends State<DivisionChatSection> {
           });
         }
       } else if (eventType == PostgresChangeEvent.delete) {
-        final msgId = oldRecord?['id'];
+        final msgId = oldRecord['id'];
         if (msgId != null) {
           setState(() {
             _messages.removeWhere((m) => m['id'].toString() == msgId.toString());
@@ -214,11 +214,11 @@ class _DivisionChatSectionState extends State<DivisionChatSection> {
   
   // --- Actions ---
 
-  void _showEditDialog(Map<String, dynamic> msg) {
+  Future<void> _showEditDialog(Map<String, dynamic> msg) async {
     if (msg['is_deleted'] == true) return;
     final editController = TextEditingController(text: msg['content']);
     
-    showDialog(
+    await showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Edit Pesan'),
@@ -246,6 +246,7 @@ class _DivisionChatSectionState extends State<DivisionChatSection> {
         ],
       ),
     );
+    editController.dispose();
   }
 
   void _showDeleteConfirmation(int messageId) {
@@ -404,7 +405,7 @@ class _DivisionChatSectionState extends State<DivisionChatSection> {
         color: Colors.white,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, -5),
           ),

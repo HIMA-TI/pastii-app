@@ -47,7 +47,7 @@ class AppTheme {
         secondary: secondaryColor,
         error: errorColor,
         surface: surfaceColor,
-        background: backgroundColor,
+
       ),
       useMaterial3: true,
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -82,7 +82,7 @@ class AppTheme {
           borderSide: const BorderSide(color: primaryColor, width: 1.5),
         ),
         hintStyle: GoogleFonts.inter(
-          color: secondaryColor.withOpacity(0.7),
+          color: secondaryColor.withValues(alpha: 0.7),
         ),
       ),
     );

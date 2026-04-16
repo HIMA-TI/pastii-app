@@ -36,7 +36,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
             return ListView.builder(
               padding: const EdgeInsets.all(24),
               itemCount: 5,
-              itemBuilder: (_, __) => const SkeletonActivityCard(),
+              itemBuilder: (context, index) => const SkeletonActivityCard(),
             );
           }
           if (snapshot.hasError) {
@@ -63,16 +63,42 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
               final bool isPermit = activity['status'] == 'PERMIT';
               
               String statusText = 'Gercep';
-              if (isPending) statusText = 'Lagi Dikirim';
-              else if (isLate) statusText = 'Telat';
-              else if (isPermit) {
-                 statusText = activity['notes']?.toString().split(':')[0] ?? 'Check-In'; // 'Izin', 'Sakit', 'Lainnya'
-              }
-
               Color statusColor = Colors.grey;
-              if (isPending) statusColor = Colors.orange;
-              else if (isLate) statusColor = Colors.red;
-              else if (isPermit) statusColor = Colors.blue;
+
+              if (isPending) {
+                statusText = 'Lagi Dikirim';
+                statusColor = Colors.orange;
+              } else if (isPermit) {
+                statusText =
+                    activity['notes']?.toString().split(':')[0] ?? 'Izin';
+                statusColor = Colors.blue;
+              } else if (event is Map &&
+                  event['requires_checkout'] == true &&
+                  activity['check_out_time'] == null) {
+                statusText = 'Belum Checkout';
+                statusColor = Colors.orangeAccent;
+              } else if (isLate) {
+                statusColor = Colors.red;
+                try {
+                  final eventStart =
+                      DateTime.parse(event['start_time']).toLocal();
+                  final diff = checkInTime.difference(eventStart);
+                  final mins = diff.inMinutes;
+                  if (mins < 60) {
+                    statusText = 'Telat $mins mnt';
+                  } else {
+                    final hours = diff.inHours;
+                    final remainingMins = mins % 60;
+                    if (remainingMins == 0) {
+                      statusText = 'Telat $hours jam';
+                    } else {
+                      statusText = 'Telat $hours jam $remainingMins mnt';
+                    }
+                  }
+                } catch (e) {
+                  statusText = 'Telat';
+                }
+              }
 
               return GestureDetector(
                 onTap: () {
@@ -97,8 +123,8 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: isPending || isPermit
-                              ? (isPermit ? Colors.blue.withOpacity(0.1) : Colors.orange.withOpacity(0.1))
-                              : AppTheme.primaryColor.withOpacity(0.1),
+                              ? (isPermit ? Colors.blue.withValues(alpha: 0.1) : Colors.orange.withValues(alpha: 0.1))
+                              : AppTheme.primaryColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Icon(
@@ -134,7 +160,10 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                             style: TextStyle(
                               color: statusColor,
                               fontSize: 12,
+                              fontWeight: FontWeight.w500,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),

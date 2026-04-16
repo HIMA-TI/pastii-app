@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/admin_guard.dart';
 import '../services/event_service.dart';
 import 'event_form_screen.dart';
 
-class ManageEventsScreen extends StatefulWidget {
+class ManageEventsScreen extends StatelessWidget {
   const ManageEventsScreen({super.key});
 
   @override
-  State<ManageEventsScreen> createState() => _ManageEventsScreenState();
+  Widget build(BuildContext context) =>
+      AdminGuard(child: const _ManageEventsView());
 }
 
-class _ManageEventsScreenState extends State<ManageEventsScreen> {
+class _ManageEventsView extends StatefulWidget {
+  const _ManageEventsView();
+
+  @override
+  State<_ManageEventsView> createState() => _ManageEventsScreenState();
+}
+
+class _ManageEventsScreenState extends State<_ManageEventsView> {
   final EventService _eventService = EventService();
   final ScrollController _scrollController = ScrollController();
   
@@ -182,7 +191,7 @@ class _ManageEventsScreenState extends State<ManageEventsScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(
-                            color: isActive ? Colors.green.withOpacity(0.1) : Colors.red.withOpacity(0.1),
+                            color: isActive ? Colors.green.withValues(alpha: 0.1) : Colors.red.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(

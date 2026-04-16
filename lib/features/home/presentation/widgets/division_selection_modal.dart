@@ -44,10 +44,14 @@ class _DivisionSelectionModalState extends State<DivisionSelectionModal> {
   }
 
   Future<void> _saveSelection() async {
-    if (_selectedDivisionId == null) return;
+    if (_selectedDivisionId == null) {
+       setState(() => _error = 'Silakan pilih divisi terlebih dahulu.');
+       return;
+    }
 
     setState(() {
       _isSaving = true;
+      _error = null;
     });
 
     try {
@@ -58,7 +62,7 @@ class _DivisionSelectionModalState extends State<DivisionSelectionModal> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Failed to save selection. Try again.';
+          _error = 'Gagal menyimpan pilihan: ${e.toString()}';
           _isSaving = false;
         });
       }
@@ -83,7 +87,7 @@ class _DivisionSelectionModalState extends State<DivisionSelectionModal> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withOpacity(0.1),
+                  color: AppTheme.primaryColor.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -116,71 +120,35 @@ class _DivisionSelectionModalState extends State<DivisionSelectionModal> {
                     TextButton(onPressed: _loadDivisions, child: const Text('Retry'))
                   ],
                 )
+              else if (_divisions.isEmpty)
+                Text(
+                  'Belum ada data divisi di server database. Silakan laporkan ini kepada pengurus.',
+                  style: AppTheme.textTheme.bodyMedium?.copyWith(color: Colors.red),
+                  textAlign: TextAlign.center,
+                )
               else
-                Flexible(
-                  child: Container(
-                    constraints: const BoxConstraints(maxHeight: 300),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: _divisions.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final division = _divisions[index];
-                        final isSelected = _selectedDivisionId == division['id'];
-                        
-                        return InkWell(
-                          onTap: () {
-                            setState(() {
-                              _selectedDivisionId = division['id'];
-                            });
-                          },
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                            decoration: BoxDecoration(
-                              color: isSelected ? AppTheme.primaryColor.withOpacity(0.1) : Colors.white,
-                              border: Border.all(
-                                color: isSelected ? AppTheme.primaryColor : Colors.grey[300]!,
-                                width: isSelected ? 2 : 1,
-                              ),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        division['name'] ?? 'Division',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: isSelected ? AppTheme.primaryColor : Colors.black87,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                      if (division['description'] != null)
-                                        Text(
-                                          division['description'],
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey[600],
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (isSelected)
-                                  const Icon(Icons.check_circle_rounded, color: AppTheme.primaryColor),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedDivisionId,
+                  decoration: InputDecoration(
+                    labelText: 'Pilih Divisi HIMA TI',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    filled: true,
+                    fillColor: Colors.grey[100],
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   ),
+                  icon: const Icon(Icons.arrow_drop_down_rounded, color: AppTheme.primaryColor),
+                  items: _divisions.map((div) {
+                    return DropdownMenuItem<int>(
+                      value: div['id'] as int,
+                      child: Text(div['name'] ?? 'Unknown Division', style: const TextStyle(fontWeight: FontWeight.w500)),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    setState(() {
+                      _selectedDivisionId = val;
+                      _error = null;
+                    });
+                  },
                 ),
 
               const SizedBox(height: 24),

@@ -1,26 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
 import 'core/theme/theme.dart';
 import 'features/auth/presentation/splash_screen.dart';
 import 'features/auth/presentation/login_screen.dart';
 import 'features/auth/presentation/onboarding_screen.dart';
-import 'features/home/presentation/home_screen.dart';
+import 'features/auth/presentation/pending_approval_screen.dart';
+import 'features/auth/presentation/suspended_screen.dart';
 import 'features/home/presentation/main_screen.dart';
 import 'core/services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeDateFormatting('id', null);
-  await NotificationService().initialize();
+  
+  // Load environment variables
+  await dotenv.load(fileName: ".env");
 
-  // TODO: Replace with your actual Supabase URL and Anon Key
+  await initializeDateFormatting('id', null);
+  
+  // Initialize Firebase (Requires google-services.json / GoogleService-Info.plist)
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    
+    // Initialize NotificationService non-blocking
+    Future.microtask(() {
+      NotificationService().initialize().catchError((e) {
+        debugPrint("NotificationService initialization failed: $e");
+      });
+    });
+  } catch (e) {
+    debugPrint("Firebase initialization failed: $e. Make sure you have configured Firebase.");
+  }
+
   await Supabase.initialize(
-    url: 'https://obqmlpwuvkdedovfoeqt.supabase.co',
-    anonKey: 'sb_publishable_jEQmqfBq6WkY2irZnp1EqA_mSSMA0pO',
+    url: dotenv.env['SUPABASE_URL'] ?? '',
+    anonKey: dotenv.env['SUPABASE_ANON_KEY'] ?? '',
   );
 
-  runApp(const HimaTiApp());
+  runApp(const ProviderScope(child: HimaTiApp()));
 }
 
 class HimaTiApp extends StatelessWidget {
@@ -38,6 +61,8 @@ class HimaTiApp extends StatelessWidget {
         '/': (context) => const SplashScreen(),
         '/onboarding': (context) => const OnboardingScreen(),
         '/login': (context) => const LoginScreen(),
+        '/pending': (context) => const PendingApprovalScreen(),
+        '/suspended': (context) => const SuspendedScreen(),
         '/home': (context) => const MainScreen(),
       },
     );

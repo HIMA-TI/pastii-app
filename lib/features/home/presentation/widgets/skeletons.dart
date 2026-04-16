@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
-import '../../../../core/theme/theme.dart';
 
 class SkeletonEventCard extends StatelessWidget {
   const SkeletonEventCard({super.key});

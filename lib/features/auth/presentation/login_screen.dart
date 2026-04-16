@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:local_auth/error_codes.dart' as auth_error;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -27,7 +26,16 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _checkExistingSession() async {
     final session = AuthService().currentSession;
     if (session != null) {
-      _showBiometricModal();
+      final status = await AuthService().getUserStatus(session.user.id, session.user.email ?? '');
+      if (!mounted) return;
+
+      if (status == 'PENDING') {
+        Navigator.of(context).pushReplacementNamed('/pending');
+      } else if (status == 'SUSPENDED') {
+        Navigator.of(context).pushReplacementNamed('/suspended');
+      } else {
+        _showBiometricModal();
+      }
     }
   }
 
@@ -38,8 +46,8 @@ class _LoginScreenState extends State<LoginScreen> {
       enableDrag: false,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-          builder: (modalContext) => WillPopScope(
-        onWillPop: () async => false, // Prevent closing by back button
+          builder: (modalContext) => PopScope(
+        canPop: false, // Prevent closing by back button
         child: Container(
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -92,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: () async {
                   // Logout logic if they can't auth
                   await AuthService().signOut();
-                  if (mounted) {
+                  if (modalContext.mounted) {
                     Navigator.of(modalContext).pop(); // Close modal using modal's context
                   }
                 },
@@ -110,6 +118,14 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _authenticate() async {
+    if (kIsWeb) {
+      if (mounted) {
+        Navigator.of(context).pop(); // Close modal
+        Navigator.of(context).pushReplacementNamed('/home');
+      }
+      return;
+    }
+
     bool authenticated = false;
     try {
       final bool isSupported = await auth.isDeviceSupported();
@@ -129,7 +145,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (e) {
       // Handle error
-      print("Auth Error: $e");
+      debugPrint("Auth Error: $e");
     }
 
     if (authenticated && mounted) {
@@ -150,17 +166,29 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await AuthService().signInWithGoogle();
+      final response = await AuthService().signInWithGoogle();
       
-      // Navigate to Home on success
-      if (mounted) {
-        Navigator.of(context).pushReplacementNamed('/home');
+      if (response == null) {
+        // User membatalkan login
+        return;
+      }
+      
+      final email = response.user?.email ?? '';
+      final status = await AuthService().getUserStatus(response.user!.id, email);
+      if (!mounted) return;
+
+      if (status == 'PENDING') {
+        Navigator.of(context).pushReplacementNamed('/pending');
+      } else if (status == 'SUSPENDED') {
+        Navigator.of(context).pushReplacementNamed('/suspended');
+      } else {
+        // ACTIVE -> do biometric auth before proceeding
+        _showBiometricModal();
       }
     } catch (e) {
       if (mounted) {
         String title = "Ups, Gagal Masuk!";
         String message = e.toString().replaceAll('Exception: ', '').replaceAll('AuthException: ', '');
-        String imageAsset = 'assets/images/error_illustration.png'; // Placeholder if needed
 
         // Determine specific slang messages based on error content
         if (message.contains('Access Restricted') || message.contains('Format')) {
@@ -220,7 +248,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               // Logo
               const Image(
-                image: AssetImage('assets/icons/logo.png'), 
+                image: AssetImage('assets/icons/pastii-logo.png'), 
                 height: 100,
               ),
               const SizedBox(height: 48),

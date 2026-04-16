@@ -1,6 +1,9 @@
+import 'dart:io';
+import 'dart:async';
 import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
 
 class EventService {
   final SupabaseClient _supabase = Supabase.instance.client;
@@ -13,17 +16,17 @@ class EventService {
     final now = DateTime.now();
     
     // Start of local day (00:00:00) converted to UTC
-    final startodDay = DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
+    final startOfToday = DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
     
-    // End of local day (23:59:59) converted to UTC
-    final endOfDay = DateTime(now.year, now.month, now.day, 23, 59, 59).toUtc().toIso8601String();
+    // 7 days ahead (23:59:59)
+    final endOfNext7Days = DateTime(now.year, now.month, now.day + 7, 23, 59, 59).toUtc().toIso8601String();
 
     try {
       final List<dynamic> data = await _supabase
           .from('events')
           .select('*, locations(*), attendance(*)')
-          // Filter events that start today OR are currently ongoing
-          .or('start_time.gte.$startodDay,and(start_time.lte.$endOfDay)')
+          // Filter events that start in the next 7 days OR are currently ongoing
+          .or('start_time.gte.$startOfToday,and(start_time.lte.$endOfNext7Days)')
           .eq('is_active', true) // Only active events
           .order('start_time', ascending: true);
       
@@ -34,21 +37,23 @@ class EventService {
       
       List<Map<String, dynamic>> events = List<Map<String, dynamic>>.from(data);
 
-      // Custom Sort: Upcoming/Active first, Finished last. Both groups sorted by start_time ASC.
+      // Filter out events that have already finished
+      events.removeWhere((event) {
+        final endTime = DateTime.parse(event['end_time']).toLocal();
+        return endTime.isBefore(now);
+      });
+
+      // Custom Sort: Upcoming/Active first. Both groups sorted by start_time ASC.
       events.sort((a, b) {
-         final endA = DateTime.parse(a['end_time']).toLocal();
-         final endB = DateTime.parse(b['end_time']).toLocal();
          final startA = DateTime.parse(a['start_time']).toLocal();
          final startB = DateTime.parse(b['start_time']).toLocal();
-
-         final isAFinished = endA.isBefore(now);
-         final isBFinished = endB.isBefore(now);
-
-         if (isAFinished && !isBFinished) return 1; // A finished, B active -> B first
-         if (!isAFinished && isBFinished) return -1; // A active, B finished -> A first
-         
          return startA.compareTo(startB);
       });
+
+      // Cache the result for offline use
+      if (events.isNotEmpty) {
+        await prefs.setString('offline_agenda', jsonEncode(events));
+      }
 
       if (user != null && queue.isNotEmpty) {
         for (var event in events) {
@@ -73,6 +78,18 @@ class EventService {
       
       return events;
     } catch (e) {
+      if (e is SocketException || e is TimeoutException) {
+        // Return offline cached agenda
+        final prefs = await SharedPreferences.getInstance();
+        final String? cachedAgenda = prefs.getString('offline_agenda');
+        if (cachedAgenda != null) {
+          final List<dynamic> decoded = jsonDecode(cachedAgenda);
+          return List<Map<String, dynamic>>.from(decoded);
+        }
+        return []; // Return empty if no cache
+      } else if (e is PostgrestException) {
+        throw Exception('Database Error: ${e.message}');
+      }
       throw Exception('Failed to load events: $e');
     }
   }
@@ -97,44 +114,30 @@ class EventService {
       return List<Map<String, dynamic>>.from(data);
     } catch (e) {
       // Return empty list instead of throwing to prevent UI crash on month change
-      print('Error fetching calendar events: $e');
+      debugPrint('Error fetching calendar events: $e');
       return [];
     }
   }
 
   Future<String> checkOut({
-    required int eventId,
-    double? latitude,
+    required int eventId, 
+    double? latitude, 
     double? longitude,
   }) async {
     final user = _supabase.auth.currentUser;
     if (user == null) throw Exception('User not logged in');
 
-    final payload = {
-      'check_out_time': DateTime.now().toIso8601String(),
-      // Optional: Store location of check out if schema supports it, 
-      // but for now we basically just timestamp it.
-    };
-
     try {
-      // Update the existing record where user_id and event_id match
-      await _supabase
-          .from('attendance')
-          .update(payload)
-          .eq('user_id', user.id)
-          .eq('event_id', eventId);
-      
-      return 'SUCCESS';
+      final response = await _supabase.rpc('secure_checkout', params: {
+        'p_event_id': eventId,
+      });
+      return response.toString();
     } catch (e) {
-      final errorStr = e.toString().toLowerCase();
-       if (errorStr.contains('socketexception') || 
-          errorStr.contains('timeout') || 
-          errorStr.contains('network')) {
-        // Save offline checkout action? 
-        // Logic for offline checkout is trickier (update vs insert). 
-        // For simplicity: We can queue an "update" action.
-        // But for now let's just throw error or handle simple offline.
-        return 'OFFLINE_ERROR'; // Or handle better
+      if (e is PostgrestException) {
+        if (e.code == 'P0001') {
+          throw Exception(e.message);
+        }
+        throw Exception('Database Error: ${e.message}');
       }
       throw Exception('Failed to check out: $e');
     }
@@ -145,38 +148,42 @@ class EventService {
     required String status, 
     double? latitude, 
     double? longitude,
-    String? notes, // Reason for LATE or PERMIT
+    String? notes,
   }) async {
     final user = _supabase.auth.currentUser;
     if (user == null) throw Exception('User not logged in');
 
-    final payload = {
-      'user_id': user.id,
-      'event_id': eventId,
-      'status': status,
-      'check_in_time': DateTime.now().toIso8601String(),
-      'latitude': latitude,
-      'longitude': longitude,
-      'notes': notes,
-    };
-
     try {
-      await _supabase.from('attendance').insert(payload);
-      return 'SUCCESS';
+      // Panggil RPC Server-Side Validation (Anti-Spoofing & Waktu)
+      final response = await _supabase.rpc('secure_checkin', params: {
+        'p_event_id': eventId,
+        'p_user_lat': latitude,
+        'p_user_long': longitude,
+        'p_notes': notes,
+        'p_status': status,
+      });
+      // Return: SUCCESS_PRESENT, SUCCESS_LATE, SUCCESS_PERMIT
+      return response.toString();
     } catch (e) {
-      if (e.toString().contains('duplicate key')) {
-        throw Exception('You have already checked in!');
-      }
-
-      // Check for network/connection errors
-      // Supabase/Client errors often contain these keywords
-      final errorStr = e.toString().toLowerCase();
-      if (errorStr.contains('socketexception') || 
-          errorStr.contains('timeout') || 
-          errorStr.contains('network') ||
-          errorStr.contains('connection')) {
-        
-        // Save offline
+      if (e is PostgrestException) {
+        if (e.code == 'P0001') {
+          // P0001 is standard Postgres RAISE EXCEPTION code
+          throw Exception(e.message);
+        } else if (e.code == '23505' || e.message.contains('duplicate key')) {
+          throw Exception('You have already checked in!');
+        }
+        throw Exception('Database Error: ${e.message}');
+      } else if (e is SocketException || e is TimeoutException) {
+        // Fallback simpan offline (Meskipun RPC gagal eksekusi offline, data disimpan untuk di-sync)
+        final payload = {
+          'user_id': user.id,
+          'event_id': eventId,
+          'status': status,
+          'check_in_time': DateTime.now().toIso8601String(), // fallback time
+          'latitude': latitude,
+          'longitude': longitude,
+          'notes': notes,
+        };
         await _saveOfflineCheckIn(payload);
         return 'OFFLINE';
       }
@@ -205,21 +212,16 @@ class EventService {
         // Try insert again
         await _supabase.from('attendance').insert(data);
       } catch (e) {
-        // If still network error, keep it. 
-        // If duplicate, it means it synced already, so we drop it.
-        final errorStr = e.toString().toLowerCase();
-        if (errorStr.contains('duplicate key')) {
-           // Already synced, drop
-        } else if (errorStr.contains('socketexception') || 
-                   errorStr.contains('timeout') || 
-                   errorStr.contains('network')) {
+        if (e is PostgrestException) {
+           if (e.code == '23505' || e.message.contains('duplicate key')) {
+             // Already synced, drop
+           } else {
+             remaining.add(item); 
+           }
+        } else if (e is SocketException || e is TimeoutException) {
            remaining.add(item); // Keep for next retry
         } else {
-           // Unknown error? Maybe drop to avoid blocking queue, or keep? 
-           // For now, let's keep valid types only? 
-           // Let's assume generic errors are permanent failures and drop them, 
-           // BUT better to lose one checkin than block all? 
-           // Let's keep network errors only.
+           // Unknown error? Keep remaining just in case
            remaining.add(item); 
         }
       }

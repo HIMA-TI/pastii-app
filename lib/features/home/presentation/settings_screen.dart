@@ -1,12 +1,59 @@
 import 'package:flutter/material.dart';
-import '../../../../core/theme/theme.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'manage_events_screen.dart';
 import 'manage_locations_screen.dart';
 import 'manage_divisions_screen.dart';
+import 'manage_piket_screen.dart';
+import 'manage_rules_screen.dart';
+import 'recap_screen.dart';
 import 'id_card_screen.dart';
+import '../../admin/presentation/admin_user_management_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _isAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAdminRole();
+  }
+
+  Future<void> _checkAdminRole() async {
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) return;
+
+      final data = await Supabase.instance.client
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      if (mounted) {
+        setState(() {
+          _isAdmin = data != null && data['role'] == 'ADMIN';
+        });
+      }
+    } catch (e) {
+      // Log error agar developer bisa tahu error RLS 42P17 yang tersembunyi.
+      // Jika muncul di sini, jalankan 20260413_fix_profiles_rls.sql di Supabase.
+      debugPrint('[Settings] Gagal cek role dari profiles: $e');
+
+      // Fallback: baca role dari user_metadata / JWT custom claims
+      final user = Supabase.instance.client.auth.currentUser;
+      final metaRole = user?.userMetadata?['role'] as String?;
+      if (mounted && metaRole == 'ADMIN') {
+        setState(() => _isAdmin = true);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,42 +81,80 @@ class SettingsScreen extends StatelessWidget {
               );
             },
           ),
-          _buildSettingsItem(
-            context,
-            icon: Icons.event_note,
-            title: 'Kelola Event',
-            subtitle: 'Add, edit, or delete events',
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const ManageEventsScreen()),
-              );
-            },
-          ),
-          _buildSettingsItem(
-            context,
-            icon: Icons.location_on_outlined,
-            title: 'Kelola Lokasi',
-            subtitle: 'Add, edit, or delete locations',
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const ManageLocationsScreen()),
-              );
-            },
-          ),
-          _buildSettingsItem(
-            context,
-            icon: Icons.group_outlined,
-            title: 'Kelola Divisi',
-            subtitle: 'Add, edit, or delete divisions',
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const ManageDivisionsScreen()),
-              );
-            },
-          ),
+          // ─── Admin-only Section ───────────────────────────────
+          if (_isAdmin) ...[
+            const Padding(
+              padding: EdgeInsets.only(top: 16, bottom: 4),
+              child: Text(
+                'ADMIN',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.2,
+                  color: Colors.grey,
+                ),
+              ),
+            ),
+            _buildSettingsItem(
+              context,
+              icon: Icons.event_note,
+              title: 'Kelola Event',
+              subtitle: 'Add, edit, or delete events',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const ManageEventsScreen())),
+            ),
+            _buildSettingsItem(
+              context,
+              icon: Icons.location_on_outlined,
+              title: 'Kelola Lokasi',
+              subtitle: 'Add, edit, or delete locations',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const ManageLocationsScreen())),
+            ),
+            _buildSettingsItem(
+              context,
+              icon: Icons.group_outlined,
+              title: 'Kelola Divisi',
+              subtitle: 'Add, edit, or delete divisions',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const ManageDivisionsScreen())),
+            ),
+            _buildSettingsItem(
+              context,
+              icon: Icons.cleaning_services_rounded,
+              title: 'Kelola Jadwal Piket',
+              subtitle: 'Atur jadwal piket bulanan divisi',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const ManagePiketScreen())),
+            ),
+            _buildSettingsItem(
+              context,
+              icon: Icons.gavel_rounded,
+              title: 'Kelola Peraturan',
+              subtitle: 'Add, edit, or delete organization rules',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const ManageRulesScreen())),
+            ),
+            _buildSettingsItem(
+              context,
+              icon: Icons.admin_panel_settings_outlined,
+              title: 'Kelola Anggota',
+              subtitle: 'Aktivasi & Validasi User',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const AdminUserManagementScreen())),
+            ),
+            _buildSettingsItem(
+              context,
+              icon: Icons.analytics_rounded,
+              title: 'Rekap Absensi',
+              subtitle: 'Lihat laporan kehadiran event & divisi',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const RecapScreen())),
+            ),
+            const Divider(height: 24),
+          ],
+          // ─────────────────────────────────────────────────────
+
           // Placeholder for other settings
           _buildSettingsItem(
             context,

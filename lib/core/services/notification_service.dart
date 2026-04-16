@@ -1,15 +1,100 @@
-import 'dart:math';
+import 'dart:async';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter/foundation.dart';
+
+/// Top-level background message handler
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  // Ensure Firebase is initialized if not already
+  // No need to show local notification here as FCM does it automatically on Android/iOS when in background
+  debugPrint("Handling a background message: ${message.messageId}");
+}
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
   NotificationService._internal();
 
-  // Stubbed implementation - Notifications disabled for now
-  
+  final FirebaseMessaging _fcm = FirebaseMessaging.instance;
+  final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
+
   Future<void> initialize() async {
-    // No-op
-    print("NotificationService: Initialized (Disabled)");
+    // 1. Inisialisasi Local Notifications untuk Foreground
+    const AndroidInitializationSettings androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const DarwinInitializationSettings iosSettings = DarwinInitializationSettings();
+    
+    const InitializationSettings initSettings = InitializationSettings(
+      android: androidSettings,
+      iOS: iosSettings,
+    );
+
+    await _localNotifications.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: (details) {
+        // Handle notification click here
+      },
+    );
+
+    // 2. Request Permission
+    NotificationSettings settings = await _fcm.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    if (settings.authorizationStatus == AuthorizationStatus.authorized) {
+      debugPrint('User granted notification permission');
+    }
+
+    // 3. Set Background Handler
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+
+    // 4. Handle Foreground Messages
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      RemoteNotification? notification = message.notification;
+      AndroidNotification? android = message.notification?.android;
+
+      if (notification != null && android != null && !kIsWeb) {
+        _localNotifications.show(
+          notification.hashCode,
+          notification.title,
+          notification.body,
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'hima_ti_channel',
+              'HIMA-TI Notifications',
+              importance: Importance.max,
+              priority: Priority.high,
+              icon: '@mipmap/ic_launcher',
+            ),
+          ),
+        );
+      }
+    });
+
+    // 5. Save/Update Token
+    await saveFCMToken();
+  }
+
+  /// Mengambil token FCM dan menyimpannya ke profil user di Supabase
+  Future<void> saveFCMToken() async {
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) return;
+
+      String? token = await _fcm.getToken();
+      if (token != null) {
+        await Supabase.instance.client.from('profiles').update({
+          'fcm_token': token,
+        }).eq('id', user.id);
+        debugPrint('FCM Token cached and saved to Supabase');
+      }
+    } catch (e) {
+      debugPrint('Error saving FCM Token: $e');
+    }
   }
 
   Future<void> showNotification({
@@ -18,12 +103,22 @@ class NotificationService {
     required String body,
     String? payload,
   }) async {
-    // No-op
-    print("NotificationService: showNotification called but disabled");
+    await _localNotifications.show(
+      id,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'hima_ti_channel',
+          'HIMA-TI Notifications',
+        ),
+      ),
+      payload: payload,
+    );
   }
 
   Future<void> scheduleDailyFunNotification() async {
-    // No-op
+    // Stub for future feature
   }
 
   Future<void> scheduleNotification({
@@ -32,10 +127,12 @@ class NotificationService {
     required String body,
     required DateTime scheduledTime,
   }) async {
-    // No-op
+    // Stub for scheduled notifications
   }
 
   Future<void> cancelAll() async {
-    // No-op
+    await _localNotifications.cancelAll();
   }
 }
+
+

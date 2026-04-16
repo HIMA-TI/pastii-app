@@ -77,7 +77,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         width: 250,
                         margin: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryColor.withOpacity(0.1),
+                          color: AppTheme.primaryColor.withValues(alpha: 0.1),
                           shape: BoxShape.circle,
                         ),
                         child: Center(

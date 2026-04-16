@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/custom_success_modal.dart';
 import '../services/event_service.dart';
 
 class EventFormScreen extends StatefulWidget {
@@ -88,6 +89,12 @@ class _EventFormScreenState extends State<EventFormScreen> {
       final time = await showTimePicker(
         context: context,
         initialTime: TimeOfDay.fromDateTime(initialDate),
+        builder: (context, child) {
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+            child: child!,
+          );
+        },
       );
 
       if (time != null && mounted) {
@@ -138,10 +145,14 @@ class _EventFormScreenState extends State<EventFormScreen> {
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Event saved successfully!'), backgroundColor: Colors.green),
+        await CustomSuccessModal.show(
+          context,
+          title: widget.event == null ? 'Event Berhasil Dibuat! 🎉' : 'Event Berhasil Diperbarui! ✅',
+          message: widget.event == null
+              ? 'Event baru telah ditambahkan ke jadwal.'
+              : 'Perubahan event telah tersimpan.',
+          onClosed: () => Navigator.pop(context, true),
         );
-        Navigator.pop(context, true); // Return true to trigger refresh
       }
     } catch (e) {
       if (mounted) {
@@ -200,7 +211,8 @@ class _EventFormScreenState extends State<EventFormScreen> {
               const SizedBox(height: 24),
 
               DropdownButtonFormField<int>(
-                value: _selectedLocationId,
+                isExpanded: true,
+                initialValue: _selectedLocationId,
                 decoration: const InputDecoration(
                   labelText: 'Location',
                   border: OutlineInputBorder(),
@@ -208,7 +220,10 @@ class _EventFormScreenState extends State<EventFormScreen> {
                 items: _locations.map((loc) {
                   return DropdownMenuItem<int>(
                     value: loc['id'],
-                    child: Text(loc['name'] ?? 'Unknown'),
+                    child: Text(
+                      loc['name'] ?? 'Unknown',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   );
                 }).toList(),
                 onChanged: (val) => setState(() => _selectedLocationId = val),
@@ -238,15 +253,16 @@ class _EventFormScreenState extends State<EventFormScreen> {
               const SizedBox(height: 24),
               
               DropdownButtonFormField<String>(
-                value: _type,
+                isExpanded: true,
+                initialValue: _type,
                 decoration: const InputDecoration(
                   labelText: 'Event Type',
                   border: OutlineInputBorder(),
                 ),
                 items: const [
-                  DropdownMenuItem(value: 'EVENT', child: Text('Event (General)')),
-                  DropdownMenuItem(value: 'MEETING', child: Text('Meeting (General)')),
-                  DropdownMenuItem(value: 'RAPAT', child: Text('Rapat (Official)')),
+                  DropdownMenuItem(value: 'EVENT', child: Text('Event (General)', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'MEETING', child: Text('Meeting (General)', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'RAPAT', child: Text('Rapat (Official)', overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (val) => setState(() => _type = val!),
               ),

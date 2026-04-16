@@ -1,16 +1,25 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/admin_guard.dart';
 import '../services/division_service.dart';
 import 'division_form_screen.dart';
 
-class ManageDivisionsScreen extends StatefulWidget {
+class ManageDivisionsScreen extends StatelessWidget {
   const ManageDivisionsScreen({super.key});
 
   @override
-  State<ManageDivisionsScreen> createState() => _ManageDivisionsScreenState();
+  Widget build(BuildContext context) =>
+      AdminGuard(child: const _ManageDivisionsView());
 }
 
-class _ManageDivisionsScreenState extends State<ManageDivisionsScreen> {
+class _ManageDivisionsView extends StatefulWidget {
+  const _ManageDivisionsView();
+
+  @override
+  State<_ManageDivisionsView> createState() => _ManageDivisionsScreenState();
+}
+
+class _ManageDivisionsScreenState extends State<_ManageDivisionsView> {
   final DivisionService _divisionService = DivisionService();
   bool _isLoading = true;
   List<Map<String, dynamic>> _divisions = [];
@@ -109,7 +118,7 @@ class _ManageDivisionsScreenState extends State<ManageDivisionsScreen> {
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(16),
                     leading: CircleAvatar(
-                      backgroundColor: Colors.purple.withOpacity(0.1),
+                      backgroundColor: Colors.purple.withValues(alpha: 0.1),
                       child: const Icon(Icons.group, color: Colors.purple),
                       // Optional: load logo_url if present
                       // foregroundImage: div['logo_url'] != null ? NetworkImage(div['logo_url']) : null,

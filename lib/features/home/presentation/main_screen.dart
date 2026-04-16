@@ -48,15 +48,17 @@ class _MainScreenState extends State<MainScreen> {
           schema: 'public',
           table: 'events',
           callback: (payload) {
-             final newEvent = payload.newRecord;
-             final title = newEvent['title'] ?? 'Event Baru!';
-             final type = newEvent['type'] ?? 'Event';
-             
-             _notificationService.showNotification(
-               id: newEvent['id'] ?? DateTime.now().millisecondsSinceEpoch % 100000, 
-               title: '📢 Ada $type Baru Nih!', 
-               body: "$title baru aja ditambahin. Cek sekarang yuk!",
-             );
+            final newEvent = payload.newRecord;
+            final title = newEvent['title'] ?? 'Event Baru!';
+            final type = newEvent['type'] ?? 'Event';
+
+            _notificationService.showNotification(
+              id:
+                  newEvent['id'] ??
+                  DateTime.now().millisecondsSinceEpoch % 100000,
+              title: '📢 Ada $type Baru Nih!',
+              body: "$title baru aja ditambahin. Cek sekarang yuk!",
+            );
           },
         )
         .subscribe();
@@ -71,66 +73,59 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: _screens,
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 20,
-              offset: const Offset(0, -5),
-            ),
-          ],
-        ),
-        child: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: _onItemTapped,
-          type: BottomNavigationBarType.fixed,
-          backgroundColor: Colors.white,
-          selectedItemColor: AppTheme.primaryColor,
-          unselectedItemColor: Colors.grey,
-          showSelectedLabels: false,
-          showUnselectedLabels: false,
-          elevation: 0,
-          items: [
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.home_rounded),
-              label: 'Home',
-            ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.calendar_month_rounded),
-              label: 'Calendar',
-            ),
-            BottomNavigationBarItem(
-              icon: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.primaryColor.withOpacity(0.3),
-                      blurRadius: 10,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.person_rounded, color: Colors.white),
+      extendBody: true, // Allows body to scroll behind the floating bar
+      body: IndexedStack(index: _selectedIndex, children: _screens),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          margin: const EdgeInsets.only(left: 24, right: 24, bottom: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(
+              0xFF2A2A2A,
+            ).withValues(alpha: 0.95), // Dark sleek background
+            borderRadius: BorderRadius.circular(40), // Pill shape
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.15),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
               ),
-              label: 'Profile',
-            ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.groups_rounded),
-              label: 'Community',
-            ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.grid_view_rounded),
-              label: 'Menu',
-            ),
-          ],
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _buildNavItem(0, Icons.home_rounded),
+              _buildNavItem(1, Icons.calendar_month_rounded),
+              _buildNavItem(
+                2,
+                Icons.person_rounded,
+              ), // Alternatively face/user icon
+              _buildNavItem(3, Icons.groups_rounded),
+              _buildNavItem(4, Icons.grid_view_rounded),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNavItem(int index, IconData icon) {
+    bool isSelected = _selectedIndex == index;
+    return GestureDetector(
+      onTap: () => _onItemTapped(index),
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected ? AppTheme.primaryColor : Colors.transparent,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          icon,
+          color: isSelected ? Colors.white : Colors.white54,
+          size: 24,
         ),
       ),
     );

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 
+  IMPORTANT: This file hard-overrides the default_web_client_id that would
+  normally be injected by the google-services.json Gradle plugin (Firebase).
+  
+  Firebase is ONLY used for FCM (Push Notifications) in this app.
+  Google OAuth authentication uses the GCP/Supabase Web Client ID below.
+  This override prevents the Firebase project's client ID from interfering
+  with the Google Sign-In flow, which was causing sign_in_failed errors.
+-->
+<resources>
+    <string name="default_web_client_id">522810815796-ujfu5hdi2bli3d9q8fd4apu7vobc12hd.apps.googleusercontent.com</string>
+</resources>

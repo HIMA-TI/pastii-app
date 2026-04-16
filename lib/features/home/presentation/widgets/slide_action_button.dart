@@ -6,7 +6,7 @@ class SlideActionButton extends StatefulWidget {
   final VoidCallback onSlideComplete;
   final Color baseColor;
   final Color iconColor;
-  final bool isCheckIn; // true for Check In (Blue/Green), false for Check Out (Red/Orange)
+  final bool isCheckIn;
 
   const SlideActionButton({
     super.key,
@@ -23,16 +23,37 @@ class SlideActionButton extends StatefulWidget {
 
 class _SlideActionButtonState extends State<SlideActionButton> with SingleTickerProviderStateMixin {
   late AnimationController _controller;
+  late Animation<double> _animation;
+
   double _dragValue = 0.0;
   final double _height = 56.0;
   final double _padding = 4.0;
+
+  // --- CRITICAL FIX ---
+  // `_completed` flags that the slide has been committed (going to the end).
+  // `_isProcessing` prevents re-triggering `onSlideComplete` while an async
+  // action (e.g., a dialog) is already in-flight.
   bool _completed = false;
+  bool _isProcessing = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 300));
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    _animation = const AlwaysStoppedAnimation<double>(0.0);
+
+    // FIX: Register ONE status listener here, not inside callback methods.
+    // This eliminates the stale-listener accumulation bug.
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed && _completed && !_isProcessing) {
+        // Mark as processing to prevent re-entry from stale state rebuilds.
+        _isProcessing = true;
+        widget.onSlideComplete();
+      }
+    });
   }
 
   @override
@@ -42,13 +63,10 @@ class _SlideActionButtonState extends State<SlideActionButton> with SingleTicker
   }
 
   void _onDragUpdate(DragUpdateDetails details, double maxWidth) {
-    if (_completed) return;
-    
+    if (_completed || _isProcessing) return;
+
     final maxDrag = maxWidth - _height;
-    double newDrag = _dragValue + details.delta.dx;
-    
-    // Clamp
-    newDrag = newDrag.clamp(0.0, maxDrag);
+    final newDrag = (_dragValue + details.delta.dx).clamp(0.0, maxDrag);
 
     setState(() {
       _dragValue = newDrag;
@@ -56,64 +74,50 @@ class _SlideActionButtonState extends State<SlideActionButton> with SingleTicker
   }
 
   void _onDragEnd(DragEndDetails details, double maxWidth) {
-    if (_completed) return;
+    if (_completed || _isProcessing) return;
 
     final maxDrag = maxWidth - _height;
-    final threshold = maxDrag * 0.7; // 70% threshold
+    final threshold = maxDrag * 0.7;
 
     if (_dragValue > threshold) {
-      // Animate to completion
-      final currentDrag = _dragValue;
-      _controller.reset(); // Reset before starting new animation
-      
-      final animation = Tween<double>(begin: currentDrag, end: maxDrag).animate(
-        CurvedAnimation(parent: _controller, curve: Curves.easeOutQuart), // Smoother
-      );
-      
-      animation.addListener(() {
-        setState(() {
-          _dragValue = animation.value;
-        });
-      });
-
-      animation.addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          setState(() {
-            _completed = true;
-          });
-          widget.onSlideComplete();
-        }
-      });
-      
-      _controller.forward();
+      // Slide to end
+      _animateTo(maxDrag, markCompleted: true);
     } else {
       reset();
     }
   }
 
+  // Unified animation helper — no more duplicated/stale listeners.
+  void _animateTo(double target, {bool markCompleted = false}) {
+    _controller.stop();
+    _animation = Tween<double>(begin: _dragValue, end: target).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutQuart),
+    );
+
+    // Remove old value listener by re-attaching the controller fresh.
+    _controller.reset();
+
+    _animation.addListener(() {
+      if (mounted) {
+        setState(() => _dragValue = _animation.value);
+      }
+    });
+
+    if (markCompleted) {
+      setState(() => _completed = true);
+    }
+
+    _controller.forward();
+  }
+
+  /// Public method to reset the slider (called from parent after dialog is cancelled).
   void reset() {
-    // Public method to reset the slider
     if (!mounted) return;
     setState(() {
       _completed = false;
+      _isProcessing = false;
     });
-    
-    final currentDrag = _dragValue;
-    _controller.reset();
-    
-    final animation = Tween<double>(begin: currentDrag, end: 0.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
-    );
-    
-    animation.addListener(() {
-      if (mounted) {
-        setState(() {
-          _dragValue = animation.value;
-        });
-      }
-    });
-    
-    _controller.forward();
+    _animateTo(0.0);
   }
 
   @override
@@ -127,11 +131,12 @@ class _SlideActionButtonState extends State<SlideActionButton> with SingleTicker
           height: _height,
           width: maxWidth,
           decoration: BoxDecoration(
-            color: widget.isCheckIn ? AppTheme.primaryColor : const Color(0xFFFF6F61), 
+            color: widget.isCheckIn ? AppTheme.primaryColor : const Color(0xFFFF6F61),
             borderRadius: BorderRadius.circular(_height / 2),
             boxShadow: [
               BoxShadow(
-                color: (widget.isCheckIn ? AppTheme.primaryColor : const Color(0xFFFF6F61)).withOpacity(0.3),
+                color: (widget.isCheckIn ? AppTheme.primaryColor : const Color(0xFFFF6F61))
+                    .withValues(alpha: 0.3),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
@@ -139,10 +144,9 @@ class _SlideActionButtonState extends State<SlideActionButton> with SingleTicker
           ),
           child: Stack(
             children: [
-              // Center Text
               Center(
                 child: Padding(
-                  padding: EdgeInsets.only(left: _height), // Offset text slightly
+                  padding: EdgeInsets.only(left: _height),
                   child: Text(
                     widget.text,
                     style: AppTheme.textTheme.labelLarge?.copyWith(
@@ -152,8 +156,6 @@ class _SlideActionButtonState extends State<SlideActionButton> with SingleTicker
                   ),
                 ),
               ),
-
-              // Draggable Handle
               Positioned(
                 left: _padding + _dragValue,
                 top: _padding,

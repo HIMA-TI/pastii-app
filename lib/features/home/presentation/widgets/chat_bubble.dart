@@ -66,7 +66,7 @@ class ChatBubble extends StatelessWidget {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
+                        color: Colors.black.withValues(alpha: 0.05),
                         blurRadius: 4,
                         offset: const Offset(0, 2),
                       ),
@@ -144,7 +144,7 @@ class ChatBubble extends StatelessWidget {
                                       icon: Icon(
                                         Icons.keyboard_arrow_down, 
                                         size: 18, 
-                                        color: isMe ? Colors.white.withOpacity(0.7) : Colors.grey[400]
+                                        color: isMe ? Colors.white.withValues(alpha: 0.7) : Colors.grey[400]
                                       ),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                       onSelected: (value) {
@@ -186,7 +186,7 @@ class ChatBubble extends StatelessWidget {
                                           style: GoogleFonts.poppins(
                                             fontSize: 9,
                                             fontStyle: FontStyle.italic,
-                                            color: isMe ? Colors.white.withOpacity(0.7) : Colors.grey[500],
+                                            color: isMe ? Colors.white.withValues(alpha: 0.7) : Colors.grey[500],
                                           ),
                                         ),
                                       ],
@@ -196,7 +196,7 @@ class ChatBubble extends StatelessWidget {
                                           fontSize: 10,
                                           color: isDeleted 
                                             ? Colors.grey[500] 
-                                            : (isMe ? Colors.white.withOpacity(0.7) : Colors.grey[500]),
+                                            : (isMe ? Colors.white.withValues(alpha: 0.7) : Colors.grey[500]),
                                         ),
                                       ),
                                     ],

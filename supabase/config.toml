@@ -1,0 +1,14 @@
+
+[functions.send-notification]
+enabled = true
+verify_jwt = true
+import_map = "./functions/send-notification/deno.json"
+entrypoint = "./functions/send-notification/index.ts"
+
+# --- New Event Notification Function ---
+# verify_jwt = false so Supabase Webhook (server-to-server) can call it directly.
+[functions.send-event-notification]
+enabled = true
+verify_jwt = false
+import_map = "./functions/send-event-notification/deno.json"
+entrypoint = "./functions/send-event-notification/index.ts"

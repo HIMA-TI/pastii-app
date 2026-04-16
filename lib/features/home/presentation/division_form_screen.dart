@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/widgets/custom_success_modal.dart';
 import '../services/division_service.dart';
 
 class DivisionFormScreen extends StatefulWidget {
@@ -54,10 +55,14 @@ class _DivisionFormScreenState extends State<DivisionFormScreen> {
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Division saved successfully!'), backgroundColor: Colors.green),
+        await CustomSuccessModal.show(
+          context,
+          title: widget.division == null ? 'Divisi Berhasil Dibuat! 🎉' : 'Divisi Berhasil Diperbarui! ✅',
+          message: widget.division == null
+              ? 'Divisi baru sudah ditambahkan ke daftar.'
+              : 'Perubahan data divisi telah tersimpan.',
+          onClosed: () => Navigator.pop(context, true),
         );
-        Navigator.pop(context, true); // Return true to refresh
       }
     } catch (e) {
       if (mounted) {
