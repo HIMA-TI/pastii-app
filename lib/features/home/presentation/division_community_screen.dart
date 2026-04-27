@@ -1303,6 +1303,7 @@ class _DivisionCommunityScreenState extends State<DivisionCommunityScreen>
               backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
               backgroundImage:
                   avatar != null ? NetworkImage(avatar) : null,
+              onBackgroundImageError: (exception, stackTrace) {},
               child: avatar == null
                   ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?',
                       style: const TextStyle(

@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -188,7 +189,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         String title = "Ups, Gagal Masuk!";
-        String message = e.toString().replaceAll('Exception: ', '').replaceAll('AuthException: ', '');
+        String message = ErrorHelper.getFriendlyMessage(e);
 
         // Determine specific slang messages based on error content
         if (message.contains('Access Restricted') || message.contains('Format')) {

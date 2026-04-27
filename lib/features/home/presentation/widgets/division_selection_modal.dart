@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/theme.dart';
 import '../../services/division_service.dart';
@@ -36,7 +37,7 @@ class _DivisionSelectionModalState extends State<DivisionSelectionModal> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Failed to load divisions. Please check your connection.';
+          _error = ErrorHelper.getFriendlyMessage(e);
           _isLoading = false;
         });
       }
@@ -62,7 +63,7 @@ class _DivisionSelectionModalState extends State<DivisionSelectionModal> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Gagal menyimpan pilihan: ${e.toString()}';
+          _error = ErrorHelper.getFriendlyMessage(e);
           _isSaving = false;
         });
       }

@@ -55,13 +55,16 @@ class DivisionMembersScreen extends StatelessWidget {
                               offset: const Offset(0, 4),
                             ),
                           ],
-                          image: DecorationImage(
-                            image: avatarUrl != null
-                                ? NetworkImage(avatarUrl)
-                                : const AssetImage('assets/images/placeholder_avatar.png')
-                                    as ImageProvider,
-                            fit: BoxFit.cover,
-                          ),
+                        ),
+                        child: ClipOval(
+                          child: avatarUrl != null
+                              ? Image.network(
+                                  avatarUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      Image.asset('assets/images/placeholder_avatar.png', fit: BoxFit.cover),
+                                )
+                              : Image.asset('assets/images/placeholder_avatar.png', fit: BoxFit.cover),
                         ),
                       ),
                     ),

@@ -146,15 +146,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                             offset: const Offset(0, 8),
                                           ),
                                         ],
-                                        image: DecorationImage(
-                                          image: _userAvatarUrl != null
-                                              ? NetworkImage(_userAvatarUrl!)
-                                              : const AssetImage(
-                                                      'assets/images/placeholder_avatar.png',
-                                                    )
-                                                    as ImageProvider,
-                                          fit: BoxFit.cover,
-                                        ),
+                                      ),
+                                      child: ClipOval(
+                                        child: _userAvatarUrl != null 
+                                        ? Image.network(
+                                            _userAvatarUrl!,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (context, error, stackTrace) => 
+                                              Image.asset('assets/images/placeholder_avatar.png', fit: BoxFit.cover),
+                                          )
+                                        : Image.asset('assets/images/placeholder_avatar.png', fit: BoxFit.cover),
                                       ),
                                     ),
                                     Positioned(

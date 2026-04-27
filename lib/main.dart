@@ -13,6 +13,8 @@ import 'features/auth/presentation/pending_approval_screen.dart';
 import 'features/auth/presentation/suspended_screen.dart';
 import 'features/home/presentation/main_screen.dart';
 import 'core/services/notification_service.dart';
+import 'features/home/services/event_service.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +44,22 @@ Future<void> main() async {
     url: dotenv.env['SUPABASE_URL'] ?? '',
     anonKey: dotenv.env['SUPABASE_ANON_KEY'] ?? '',
   );
+
+  // Background Sync Mechanism for Offline-First Architecture
+  Connectivity().onConnectivityChanged.listen((dynamic result) {
+    bool isOffline = false;
+    if (result is List) {
+       isOffline = (result as List).contains(ConnectivityResult.none);
+    } else {
+       isOffline = result == ConnectivityResult.none;
+    }
+    
+    if (!isOffline) {
+      EventService().syncPendingCheckIns().catchError((e) {
+        debugPrint("Background sync failed: $e");
+      });
+    }
+  });
 
   runApp(const ProviderScope(child: HimaTiApp()));
 }

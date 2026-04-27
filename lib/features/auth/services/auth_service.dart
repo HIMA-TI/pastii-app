@@ -1,6 +1,7 @@
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
   // Singleton instance
@@ -8,8 +9,10 @@ class AuthService {
   factory AuthService() => _instance;
   AuthService._internal();
 
-  static const String clientIdAndroid = '522810815796-ujfu5hdi2bli3d9q8fd4apu7vobc12hd.apps.googleusercontent.com';
-  static const String clientIdWeb = '522810815796-vionk01vi7qohk238gjnshusd07ru1ao.apps.googleusercontent.com';
+  static const String clientIdAndroid =
+      '522810815796-ujfu5hdi2bli3d9q8fd4apu7vobc12hd.apps.googleusercontent.com';
+  static const String clientIdWeb =
+      '522810815796-vionk01vi7qohk238gjnshusd07ru1ao.apps.googleusercontent.com';
 
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     clientId: kIsWeb ? clientIdWeb : null,
@@ -20,16 +23,14 @@ class AuthService {
 
   /// Handles the complete Login Flow:
   /// 1. Google Sign-In
-  /// 2. Domain Filter
+  /// 2. Domain Filterasd
   /// 3. Supabase Auth
-  /// 4. Whitelist/Active Check
+  /// 4. Whitelist/Active Checkas
   Future<AuthResponse?> signInWithGoogle() async {
     try {
       if (kIsWeb) {
         // JALAN TOL KHUSUS WEB: Gunakan OAuth bawaan Supabase
-        await _supabase.auth.signInWithOAuth(
-          OAuthProvider.google,
-        );
+        await _supabase.auth.signInWithOAuth(OAuthProvider.google);
         return null;
       } else {
         // JALAN BIASA KHUSUS ANDROID/MOBILE
@@ -40,7 +41,8 @@ class AuthService {
         // 2. Strict Domain & Cohort Filter
         final email = googleUser.email.trim();
         final isUnikuEmail = email.endsWith('@uniku.ac.id');
-        final isTargetCohort = email.startsWith('2024') || email.startsWith('2025');
+        final isTargetCohort =
+            email.startsWith('2024') || email.startsWith('2025');
 
         if (!isUnikuEmail || !isTargetCohort) {
           await _googleSignIn.signOut();
@@ -91,6 +93,9 @@ class AuthService {
 
   /// Gets the user profile status, and inserts a pending profile if it doesn't exist
   Future<String> getUserStatus(String userId, String email) async {
+    final prefs = await SharedPreferences.getInstance();
+    const cacheKey = 'user_status_cache';
+
     try {
       final data = await _supabase
           .from('profiles')
@@ -105,12 +110,23 @@ class AuthService {
           'email': email,
           'status': 'PENDING',
         });
+        await prefs.setString(cacheKey, 'PENDING');
         return 'PENDING';
       }
 
-      return (data['status'] as String?)?.toUpperCase() ?? 'PENDING';
+      final status = (data['status'] as String?)?.toUpperCase() ?? 'PENDING';
+      await prefs.setString(cacheKey, status);
+      return status;
     } catch (e) {
-      if (e is AuthException) rethrow;
+      if (e.toString().contains('SocketException') || 
+          e.toString().contains('ClientException') || 
+          e.toString().contains('TimeoutException') || 
+          e.toString().contains('Failed host lookup')) {
+        final cachedStatus = prefs.getString(cacheKey);
+        if (cachedStatus != null) {
+          return cachedStatus; // Return cached status to prevent splash screen block
+        }
+      }
       throw AuthException('Failed to check user status: ${e.toString()}');
     }
   }

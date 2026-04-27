@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
+import 'package:flutter_map_cache/flutter_map_cache.dart';
+import 'package:dio_cache_interceptor_hive_store/dio_cache_interceptor_hive_store.dart';
+import 'package:path_provider/path_provider.dart';
 import '../../../../core/theme/theme.dart';
 import '../../../../core/widgets/custom_success_modal.dart';
 import '../services/event_service.dart';
@@ -35,11 +38,15 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
   LatLng _currentCenter = const LatLng(-6.9744, 108.4878); // Default to Uniku
   final double _currentZoom = 15.0;
 
+  // Cache
+  HiveCacheStore? _cacheStore;
+
   bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
+    _initMapCache();
     _nameController = TextEditingController(text: widget.location?['name'] ?? '');
     _addressController = TextEditingController(text: widget.location?['address'] ?? '');
     _latController = TextEditingController(text: (widget.location?['latitude'] ?? '').toString());
@@ -55,9 +62,26 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
     }
   }
 
+  Future<void> _initMapCache() async {
+    try {
+      final dir = await getTemporaryDirectory();
+      if (mounted) {
+        setState(() {
+          _cacheStore = HiveCacheStore(
+            dir.path,
+            hiveBoxName: 'hima_ti_map_cache_admin',
+          );
+        });
+      }
+    } catch (e) {
+      debugPrint("Failed to init map cache store: $e");
+    }
+  }
+
   @override
   void dispose() {
     _nameController.dispose();
+    _cacheStore?.close();
     _addressController.dispose();
     _latController.dispose();
     _longController.dispose();
@@ -239,6 +263,7 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
                     Container(
                       height: 300,
                       decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
                         border: Border.all(color: Colors.grey),
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -254,10 +279,16 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
                             },
                           ),
                           children: [
-                            TileLayer(
-                              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                              userAgentPackageName: 'com.example.hima_ti_uniku',
-                            ),
+                            if (_cacheStore != null)
+                              TileLayer(
+                                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                userAgentPackageName: 'com.example.hima_ti_uniku',
+                                keepBuffer: 5,
+                                tileProvider: CachedTileProvider(
+                                  store: _cacheStore!,
+                                ),
+                                errorTileCallback: (tile, error, stackTrace) {}, // silent
+                              ),
                             CircleLayer(
                               circles: [
                                 CircleMarker(

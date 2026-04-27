@@ -64,11 +64,18 @@ class NotificationService {
           notification.body,
           const NotificationDetails(
             android: AndroidNotificationDetails(
-              'hima_ti_channel',
-              'HIMA-TI Notifications',
+              'hima_ti_notif_channel_v2', // PENTING: Gunakan ID baru agar settingan suara menimpa channel lama di HP user
+              'Pengumuman HIMA-TI',
+              channelDescription: 'Notifikasi resmi dan pengingat dari HIMA-TI UNIKU',
               importance: Importance.max,
               priority: Priority.high,
               icon: '@mipmap/ic_launcher',
+              sound: RawResourceAndroidNotificationSound('perkasa_notif'), // Tanpa ekstensi .mp3
+              playSound: true,
+            ),
+            iOS: DarwinNotificationDetails(
+              sound: 'perkasa_notif.mp3', // Dengan ekstensi .mp3
+              presentSound: true,
             ),
           ),
         );
@@ -93,7 +100,14 @@ class NotificationService {
         debugPrint('FCM Token cached and saved to Supabase');
       }
     } catch (e) {
-      debugPrint('Error saving FCM Token: $e');
+      if (e.toString().contains('SocketException') || 
+          e.toString().contains('ClientException') || 
+          e.toString().contains('TimeoutException') || 
+          e.toString().contains('Failed host lookup')) {
+        debugPrint('FCM Token not saved: Device is offline. Ignored safely.');
+      } else {
+        debugPrint('Error saving FCM Token: $e');
+      }
     }
   }
 
@@ -109,8 +123,18 @@ class NotificationService {
       body,
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          'hima_ti_channel',
-          'HIMA-TI Notifications',
+          'hima_ti_notif_channel_v2', // PENTING: Gunakan ID baru agar settingan suara menimpa channel lama di HP user
+          'Pengumuman HIMA-TI',
+          channelDescription: 'Notifikasi resmi dan pengingat dari HIMA-TI UNIKU',
+          importance: Importance.max,
+          priority: Priority.high,
+          icon: '@mipmap/ic_launcher',
+          sound: RawResourceAndroidNotificationSound('perkasa_notif'), // Tanpa ekstensi .mp3
+          playSound: true,
+        ),
+        iOS: DarwinNotificationDetails(
+          sound: 'perkasa_notif.mp3', // Dengan ekstensi .mp3
+          presentSound: true,
         ),
       ),
       payload: payload,

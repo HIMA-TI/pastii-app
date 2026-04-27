@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
@@ -58,7 +59,7 @@ class _BiometricGuardScreenState extends State<BiometricGuardScreen> {
       } else if (e.code == auth_error.notEnrolled) {
          _authStatus = 'No biometrics/PIN enrolled on device.';
       } else {
-         _authStatus = 'Authentication Error: ${e.message}';
+         _authStatus = ErrorHelper.getFriendlyMessage(e);
       }
       return;
     } finally {

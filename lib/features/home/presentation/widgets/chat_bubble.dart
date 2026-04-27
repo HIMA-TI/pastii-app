@@ -43,6 +43,7 @@ class ChatBubble extends StatelessWidget {
                 CircleAvatar(
                   radius: 16,
                   backgroundImage: senderAvatar != null ? NetworkImage(senderAvatar!) : null,
+                  onBackgroundImageError: (exception, stackTrace) {},
                   backgroundColor: Colors.grey[200],
                   child: senderAvatar == null 
                       ? Text(senderName[0].toUpperCase(), style: const TextStyle(fontSize: 12, color: Colors.grey)) 

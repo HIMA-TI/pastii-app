@@ -1,9 +1,11 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 
 class EventService {
   final SupabaseClient _supabase = Supabase.instance.client;
@@ -11,86 +13,94 @@ class EventService {
   
   User? get currentUser => _supabase.auth.currentUser;
 
-  /// Fetch events for the current day
-  Future<List<Map<String, dynamic>>> getTodayEvents() async {
+  /// Fetch events for the current day with Cache-Then-Network approach
+  Stream<List<Map<String, dynamic>>> getTodayEventsStream() async* {
     final now = DateTime.now();
-    
-    // Start of local day (00:00:00) converted to UTC
     final startOfToday = DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
-    
-    // 7 days ahead (23:59:59)
     final endOfNext7Days = DateTime(now.year, now.month, now.day + 7, 23, 59, 59).toUtc().toIso8601String();
 
+    final prefs = await SharedPreferences.getInstance();
+    List<String> queue = prefs.getStringList(_offlineQueueKey) ?? [];
+    final user = _supabase.auth.currentUser;
+
+    // 1. YIELD CACHE FIRST
+    final String? cachedAgenda = prefs.getString('offline_agenda');
+    if (cachedAgenda != null) {
+      try {
+        final List<dynamic> decoded = jsonDecode(cachedAgenda);
+        List<Map<String, dynamic>> cachedEvents = List<Map<String, dynamic>>.from(decoded);
+        
+        if (user != null && queue.isNotEmpty) {
+          _mergeQueueWithEvents(cachedEvents, queue, user.id);
+        }
+        yield cachedEvents;
+      } catch (e) {
+        debugPrint('Error parsing cached agenda: $e');
+      }
+    } else {
+      yield []; // Provide empty so UI doesn't hang if no cache
+    }
+
+    // 2. FETCH FROM NETWORK
     try {
       final List<dynamic> data = await _supabase
           .from('events')
           .select('*, locations(*), attendance(*)')
-          // Filter events that start in the next 7 days OR are currently ongoing
           .or('start_time.gte.$startOfToday,and(start_time.lte.$endOfNext7Days)')
-          .eq('is_active', true) // Only active events
+          .eq('is_active', true)
           .order('start_time', ascending: true);
-      
-      // Merge with local offline check-ins
-      final user = _supabase.auth.currentUser;
-      final prefs = await SharedPreferences.getInstance();
-      List<String> queue = prefs.getStringList(_offlineQueueKey) ?? [];
       
       List<Map<String, dynamic>> events = List<Map<String, dynamic>>.from(data);
 
-      // Filter out events that have already finished
       events.removeWhere((event) {
         final endTime = DateTime.parse(event['end_time']).toLocal();
         return endTime.isBefore(now);
       });
 
-      // Custom Sort: Upcoming/Active first. Both groups sorted by start_time ASC.
       events.sort((a, b) {
          final startA = DateTime.parse(a['start_time']).toLocal();
          final startB = DateTime.parse(b['start_time']).toLocal();
          return startA.compareTo(startB);
       });
 
-      // Cache the result for offline use
       if (events.isNotEmpty) {
         await prefs.setString('offline_agenda', jsonEncode(events));
       }
 
       if (user != null && queue.isNotEmpty) {
-        for (var event in events) {
-          int eventId = event['id'];
-          // Check if this event has a pending check-in in the queue
-          for (String item in queue) {
-             final Map<String, dynamic> offlineData = jsonDecode(item);
-             if (offlineData['event_id'] == eventId && offlineData['user_id'] == user.id) {
-                // Determine if we need to add to 'attendance' list
-                List<dynamic> attendance = event['attendance'] ?? [];
-                if (attendance.isEmpty) {
-                   attendance.add({
-                     ...offlineData,
-                     'is_pending': true,
-                   });
-                   event['attendance'] = attendance;
-                }
-             }
-          }
-        }
+        _mergeQueueWithEvents(events, queue, user.id);
       }
       
-      return events;
+      yield events;
     } catch (e) {
       if (e is SocketException || e is TimeoutException) {
-        // Return offline cached agenda
-        final prefs = await SharedPreferences.getInstance();
-        final String? cachedAgenda = prefs.getString('offline_agenda');
-        if (cachedAgenda != null) {
-          final List<dynamic> decoded = jsonDecode(cachedAgenda);
-          return List<Map<String, dynamic>>.from(decoded);
-        }
-        return []; // Return empty if no cache
-      } else if (e is PostgrestException) {
-        throw Exception('Database Error: ${e.message}');
+         debugPrint('Network offline, using cache for events.');
+      } else {
+         debugPrint('Error fetching events from network: $e');
       }
-      throw Exception('Failed to load events: $e');
+    }
+  }
+
+  void _mergeQueueWithEvents(List<Map<String, dynamic>> events, List<String> queue, String userId) {
+    for (var event in events) {
+      int eventId = event['id'];
+      for (String item in queue) {
+         try {
+           final Map<String, dynamic> offlineData = jsonDecode(item);
+           if (offlineData['event_id'] == eventId && offlineData['user_id'] == userId) {
+              List<dynamic> attendance = event['attendance'] ?? [];
+              if (attendance.isEmpty) {
+                 attendance.add({
+                   ...offlineData,
+                   'is_pending': true,
+                 });
+                 event['attendance'] = attendance;
+              }
+           }
+         } catch (e) {
+           continue;
+         }
+      }
     }
   }
 
@@ -135,11 +145,11 @@ class EventService {
     } catch (e) {
       if (e is PostgrestException) {
         if (e.code == 'P0001') {
-          throw Exception(e.message);
+          throw Exception(ErrorHelper.getFriendlyMessage(e));
         }
-        throw Exception('Database Error: ${e.message}');
+        throw Exception(ErrorHelper.getFriendlyMessage(e));
       }
-      throw Exception('Failed to check out: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -154,6 +164,23 @@ class EventService {
     if (user == null) throw Exception('User not logged in');
 
     try {
+      final connectivityResult = await Connectivity().checkConnectivity();
+      bool isOffline = connectivityResult.contains(ConnectivityResult.none);
+
+      if (isOffline) {
+        final payload = {
+          'user_id': user.id,
+          'event_id': eventId,
+          'status': status,
+          'check_in_time': DateTime.now().toIso8601String(), // fallback time
+          'latitude': latitude,
+          'longitude': longitude,
+          'notes': notes,
+        };
+        await _saveOfflineCheckIn(payload);
+        return 'OFFLINE';
+      }
+
       // Panggil RPC Server-Side Validation (Anti-Spoofing & Waktu)
       final response = await _supabase.rpc('secure_checkin', params: {
         'p_event_id': eventId,
@@ -168,11 +195,11 @@ class EventService {
       if (e is PostgrestException) {
         if (e.code == 'P0001') {
           // P0001 is standard Postgres RAISE EXCEPTION code
-          throw Exception(e.message);
+          throw Exception(ErrorHelper.getFriendlyMessage(e));
         } else if (e.code == '23505' || e.message.contains('duplicate key')) {
           throw Exception('You have already checked in!');
         }
-        throw Exception('Database Error: ${e.message}');
+        throw Exception(ErrorHelper.getFriendlyMessage(e));
       } else if (e is SocketException || e is TimeoutException) {
         // Fallback simpan offline (Meskipun RPC gagal eksekusi offline, data disimpan untuk di-sync)
         final payload = {
@@ -188,7 +215,7 @@ class EventService {
         return 'OFFLINE';
       }
       
-      throw Exception('Failed to check in: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -200,6 +227,10 @@ class EventService {
   }
 
   Future<void> syncPendingCheckIns() async {
+    final connectivityResult = await Connectivity().checkConnectivity();
+    bool isOffline = connectivityResult.contains(ConnectivityResult.none);
+    if (isOffline) return;
+
     final prefs = await SharedPreferences.getInstance();
     List<String> queue = prefs.getStringList(_offlineQueueKey) ?? [];
     if (queue.isEmpty) return;
@@ -340,7 +371,7 @@ class EventService {
       
       return List<Map<String, dynamic>>.from(data);
     } catch (e) {
-      throw Exception('Failed to fetch locations: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -348,7 +379,7 @@ class EventService {
     try {
       await _supabase.from('locations').insert(data);
     } catch (e) {
-      throw Exception('Failed to create location: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -359,7 +390,7 @@ class EventService {
         throw Exception('Location ID $id not found or permission denied');
       }
     } catch (e) {
-      throw Exception('Failed to update location: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -367,7 +398,7 @@ class EventService {
     try {
       await _supabase.from('locations').delete().eq('id', id);
     } catch (e) {
-      throw Exception('Failed to delete location: $e'); // Handle FK constraint errors in UI
+      throw Exception(ErrorHelper.getFriendlyMessage(e)); // Handle FK constraint errors in UI
     }
   }
 
@@ -384,7 +415,7 @@ class EventService {
       
       return List<Map<String, dynamic>>.from(data);
     } catch (e) {
-      throw Exception('Failed to fetch events: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -393,7 +424,7 @@ class EventService {
       // eventData should contain: title, description, start_time, end_time, type, is_active, location_id (optional)
       await _supabase.from('events').insert(eventData);
     } catch (e) {
-      throw Exception('Failed to create event: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -404,7 +435,7 @@ class EventService {
         throw Exception('Event ID $id not found or permission denied');
       }
     } catch (e) {
-      throw Exception('Failed to update event: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -412,7 +443,7 @@ class EventService {
     try {
       await _supabase.from('events').delete().eq('id', id);
     } catch (e) {
-      throw Exception('Failed to delete event: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 }

@@ -1,5 +1,7 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class DivisionService {
   final SupabaseClient _supabase = Supabase.instance.client;
@@ -14,7 +16,7 @@ class DivisionService {
       
       return List<Map<String, dynamic>>.from(data);
     } catch (e) {
-      throw Exception('Failed to load divisions: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -23,6 +25,9 @@ class DivisionService {
     final user = _supabase.auth.currentUser;
     if (user == null) return null;
 
+    final prefs = await SharedPreferences.getInstance();
+    const cacheKey = 'user_division_cache';
+
     try {
       final data = await _supabase
           .from('profiles')
@@ -30,9 +35,19 @@ class DivisionService {
           .eq('id', user.id)
           .maybeSingle();
       
-      return data?['division_id'] as int?;
+      final divisionId = data?['division_id'] as int?;
+      if (divisionId != null) {
+        await prefs.setInt(cacheKey, divisionId);
+      }
+      return divisionId;
     } catch (e) {
-      // Debug log agar error RLS 42P17 atau network tidak lenyap tertelan catch
+      if (e.toString().contains('SocketException') || 
+          e.toString().contains('ClientException') || 
+          e.toString().contains('TimeoutException') || 
+          e.toString().contains('Failed host lookup')) {
+        return prefs.getInt(cacheKey);
+      }
+      
       debugPrint('Error getting User Division ID: $e');
       return null;
     }
@@ -49,7 +64,7 @@ class DivisionService {
           .update({'division_id': divisionId})
           .eq('id', user.id);
     } catch (e) {
-      throw Exception('Failed to update division: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -58,6 +73,9 @@ class DivisionService {
     final divisionId = await getUserDivision();
     if (divisionId == null) return null;
 
+    final prefs = await SharedPreferences.getInstance();
+    const cacheKey = 'user_division_name_cache';
+
     try {
       final data = await _supabase
           .from('divisions')
@@ -65,8 +83,18 @@ class DivisionService {
           .eq('id', divisionId)
           .maybeSingle();
       
-      return data?['name'] as String?;
+      final name = data?['name'] as String?;
+      if (name != null) {
+        await prefs.setString(cacheKey, name);
+      }
+      return name;
     } catch (e) {
+      if (e.toString().contains('SocketException') || 
+          e.toString().contains('ClientException') || 
+          e.toString().contains('TimeoutException') || 
+          e.toString().contains('Failed host lookup')) {
+        return prefs.getString(cacheKey);
+      }
       return null;
     }
   }
@@ -75,7 +103,7 @@ class DivisionService {
     try {
       await _supabase.from('divisions').insert(data);
     } catch (e) {
-      throw Exception('Failed to create division: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -87,7 +115,7 @@ class DivisionService {
         throw Exception('Division ID $id not found or permission denied');
       }
     } catch (e) {
-      throw Exception('Failed to update division: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -98,7 +126,7 @@ class DivisionService {
       // This is expected and should be handled in UI.
       await _supabase.from('divisions').delete().eq('id', id);
     } catch (e) {
-      throw Exception('Failed to delete division: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -129,7 +157,7 @@ class DivisionService {
       
       return List<Map<String, dynamic>>.from(data);
     } catch (e) {
-      throw Exception('Failed to load messages: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -147,7 +175,7 @@ class DivisionService {
       
       return data;
     } catch (e) {
-      throw Exception('Failed to send message: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -173,7 +201,7 @@ class DivisionService {
         'edited_at': DateTime.now().toIso8601String(),
       }).eq('id', messageId);
     } catch (e) {
-      throw Exception('Failed to edit message: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -183,7 +211,7 @@ class DivisionService {
         'is_deleted': true,
       }).eq('id', messageId);
     } catch (e) {
-      throw Exception('Failed to delete message: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -254,7 +282,7 @@ class DivisionService {
       }).select().single();
       return data;
     } catch (e) {
-      throw Exception('Failed to create note: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -271,7 +299,7 @@ class DivisionService {
     try {
       await _supabase.from('division_notes').update(updates).eq('id', id);
     } catch (e) {
-      throw Exception('Failed to update note: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -279,7 +307,7 @@ class DivisionService {
     try {
       await _supabase.from('division_notes').delete().eq('id', id);
     } catch (e) {
-      throw Exception('Failed to delete note: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -318,7 +346,7 @@ class DivisionService {
       }).select().single();
       return data;
     } catch (e) {
-      throw Exception('Failed to create kas entry: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -326,7 +354,7 @@ class DivisionService {
     try {
       await _supabase.from('division_kas').delete().eq('id', id);
     } catch (e) {
-      throw Exception('Failed to delete kas entry: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 }

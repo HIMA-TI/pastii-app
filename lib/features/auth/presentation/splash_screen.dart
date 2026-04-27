@@ -25,17 +25,27 @@ class _SplashScreenState extends State<SplashScreen> {
     if (mounted) {
       if (session != null) {
         // Check profile status
-        final email = session.user.email ?? '';
-        final status = await AuthService().getUserStatus(session.user.id, email);
-        if (!mounted) return;
+        try {
+          final email = session.user.email ?? '';
+          final status = await AuthService().getUserStatus(session.user.id, email);
+          if (!mounted) return;
 
-        if (status == 'PENDING') {
-          Navigator.of(context).pushReplacementNamed('/pending');
-        } else if (status == 'SUSPENDED') {
-          Navigator.of(context).pushReplacementNamed('/suspended');
-        } else {
-          // ACTIVE -> verify identity locally
+          if (status == 'PENDING') {
+            Navigator.of(context).pushReplacementNamed('/pending');
+          } else if (status == 'SUSPENDED') {
+            Navigator.of(context).pushReplacementNamed('/suspended');
+          } else {
+            // ACTIVE -> verify identity locally
+            Navigator.of(context).pushReplacementNamed('/login');
+          }
+        } catch (e) {
+          if (!mounted) return;
+          // Fatal error or no connection with missing cache
+          await AuthService().signOut();
           Navigator.of(context).pushReplacementNamed('/login');
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Tidak dapat memuat sesi. Pastikan Anda memiliki koneksi internet atau login kembali.')),
+          );
         }
       } else {
         // Check if first time

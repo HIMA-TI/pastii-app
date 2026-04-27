@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -72,7 +73,7 @@ class _RecapViewState extends State<_RecapView>
       final data = await _recapService.getRecapPerEvent();
       if (mounted) setState(() { _eventData = data; _loadingEvent = false; });
     } catch (e) {
-      if (mounted) setState(() { _errorEvent = e.toString(); _loadingEvent = false; });
+      if (mounted) setState(() { _errorEvent = ErrorHelper.getFriendlyMessage(e); _loadingEvent = false; });
     }
   }
 
@@ -82,7 +83,7 @@ class _RecapViewState extends State<_RecapView>
       final data = await _recapService.getRecapPerDivision();
       if (mounted) setState(() { _divisionData = data; _loadingDivision = false; });
     } catch (e) {
-      if (mounted) setState(() { _errorDivision = e.toString(); _loadingDivision = false; });
+      if (mounted) setState(() { _errorDivision = ErrorHelper.getFriendlyMessage(e); _loadingDivision = false; });
     }
   }
 
@@ -92,7 +93,7 @@ class _RecapViewState extends State<_RecapView>
       final data = await _recapService.getRecapPerUser();
       if (mounted) setState(() { _userData = data; _loadingUser = false; });
     } catch (e) {
-      if (mounted) setState(() { _errorUser = e.toString(); _loadingUser = false; });
+      if (mounted) setState(() { _errorUser = ErrorHelper.getFriendlyMessage(e); _loadingUser = false; });
     }
   }
 

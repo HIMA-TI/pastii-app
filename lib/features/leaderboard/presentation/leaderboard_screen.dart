@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -43,7 +44,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
       final result = await _svc.loadAll();
       if (mounted) setState(() { _result = result; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() { _error = e.toString(); _loading = false; });
+      if (mounted) setState(() { _error = ErrorHelper.getFriendlyMessage(e); _loading = false; });
     }
   }
 

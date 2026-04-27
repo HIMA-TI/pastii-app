@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:intl/intl.dart';
@@ -11,6 +12,9 @@ import 'widgets/slide_action_button.dart';
 import '../services/event_service.dart';
 import '../../../../core/services/notification_service.dart';
 import 'package:add_2_calendar/add_2_calendar.dart';
+import 'package:flutter_map_cache/flutter_map_cache.dart';
+import 'package:dio_cache_interceptor_hive_store/dio_cache_interceptor_hive_store.dart';
+import 'package:path_provider/path_provider.dart';
 
 class EventDetailScreen extends StatefulWidget {
   final Map<String, dynamic> event;
@@ -29,9 +33,13 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   bool _isWithinRange = false;
   double _distanceInMeters = 0;
   StreamSubscription<Position>? _positionStreamSubscription;
+  final MapController _mapController = MapController();
   
   // User Info
   String? _userAvatarUrl;
+
+  // Map Cache Store
+  HiveCacheStore? _cacheStore;
 
   // Attendance State
   bool _isLoadingAttendance = true;
@@ -47,6 +55,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   void initState() {
     super.initState();
     _initUserInfo();
+    _initMapCache();
     _initEventLocationData(); // Initialize LatLng synchronously
     _checkAttendanceStatus();
     _syncOfflineData();
@@ -92,6 +101,14 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         _isLoadingAttendance = false;
       });
 
+      if (data != null && data['latitude'] != null && data['longitude'] != null) {
+        final lat = (data['latitude'] as num).toDouble();
+        final lng = (data['longitude'] as num).toDouble();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _mapController.move(LatLng(lat, lng), 16.0);
+        });
+      }
+
       // ── LOGIC: Determine if we need live tracking ──
       final bool requiresCheckout = widget.event['requires_checkout'] ?? false;
       final bool isCheckedOut = data?['check_out_time'] != null;
@@ -121,9 +138,27 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
     }
   }
 
+  Future<void> _initMapCache() async {
+    try {
+      final dir = await getTemporaryDirectory();
+      if (mounted) {
+        setState(() {
+          _cacheStore = HiveCacheStore(
+            dir.path,
+            hiveBoxName: 'hima_ti_map_cache',
+          );
+        });
+      }
+    } catch (e) {
+      debugPrint("Failed to init map cache store: $e");
+    }
+  }
+
   @override
   void dispose() {
     _positionStreamSubscription?.cancel();
+    _mapController.dispose();
+    _cacheStore?.close();
     super.dispose();
   }
 
@@ -152,36 +187,28 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         _updateLocationState(lastKnown);
       }
 
-      // 3. Start Stream with timeout for first fix
-      const LocationSettings locationSettings = LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-      );
-
-      // Timeout: if no accurate fix in 5 sec, stop loading indicator
-      Future.delayed(const Duration(seconds: 5), () {
-        if (mounted && _isCheckingLocation) {
-          setState(() { _isCheckingLocation = false; });
-        }
-      });
-
-      _positionStreamSubscription = Geolocator.getPositionStream(locationSettings: locationSettings).listen(
-        (Position position) {
+      // 3. Fetch lokasi akurasi tinggi di background dengan timeout (Two-Step Fetch)
+      try {
+        final position = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 10),
+        );
+        if (mounted) {
           _updateLocationState(position);
-        },
-        onError: (e) {
-             if (mounted) {
-               setState(() {
-                  _locationError = e.toString();
-                  _isCheckingLocation = false;
-               });
-             }
-        },
-      );
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _locationError = ErrorHelper.getFriendlyMessage(e);
+            _isCheckingLocation = false;
+          });
+        }
+      }
+
     } catch (e) {
       if (mounted) {
         setState(() {
-          _locationError = e.toString().replaceAll('Exception: ', '');
+          _locationError = ErrorHelper.getFriendlyMessage(e);
           _isCheckingLocation = false;
         });
         if (e.toString().contains('permanen')) {
@@ -422,7 +449,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         if (context.mounted) {
            ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text(e.toString().replaceAll('Exception: ', '')),
+                content: Text(ErrorHelper.getFriendlyMessage(e)),
                 backgroundColor: Colors.red,
               ),
            );
@@ -497,7 +524,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         if (context.mounted) {
            ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text(e.toString().replaceAll('Exception: ', '')),
+                content: Text(ErrorHelper.getFriendlyMessage(e)),
                 backgroundColor: Colors.red,
               ),
            );
@@ -741,17 +768,18 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                               const SizedBox(height: 10),
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(20),
-                                child: SizedBox(
+                                child: Container(
                                   height: 220,
+                                  color: Colors.grey.shade200,
                                   child: Stack(
                                     children: [
                                       FlutterMap(
-                                        key: ValueKey(_attendanceData != null),
+                                        mapController: _mapController,
                                         options: MapOptions(
                                           initialCenter: (_attendanceData != null && 
                                                           _attendanceData!['latitude'] != null && 
                                                           _attendanceData!['longitude'] != null)
-                                              ? LatLng(_attendanceData!['latitude'] as double, _attendanceData!['longitude'] as double)
+                                              ? LatLng((_attendanceData!['latitude'] as num).toDouble(), (_attendanceData!['longitude'] as num).toDouble())
                                               : _eventLocation,
                                           initialZoom: 16.0,
                                           interactionOptions: InteractionOptions(
@@ -761,10 +789,18 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                                           ),
                                         ),
                                         children: [
-                                          TileLayer(
-                                            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                            userAgentPackageName: 'com.ghiffa.hima_ti_uniku',
-                                          ),
+                                          if (_cacheStore != null)
+                                            TileLayer(
+                                              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                              userAgentPackageName: 'com.ghiffa.hima_ti_uniku',
+                                              keepBuffer: 5,
+                                              tileProvider: CachedTileProvider(
+                                                store: _cacheStore!,
+                                              ),
+                                              errorTileCallback: (tile, error, stackTrace) {
+                                                // Silent error offline
+                                              },
+                                            ),
                                           if (_attendanceData == null)
                                             CircleLayer(
                                               circles: [
@@ -792,18 +828,17 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                                                       color: Colors.red,
                                                       size: 40),
                                                 ),
-                                              if (_attendanceData != null && _attendanceData!['latitude'] != null)
+                                              if (_attendanceData != null)
                                                 Marker(
-                                                  point: LatLng(
-                                                      (_attendanceData!['latitude'] as num).toDouble(), 
-                                                      (_attendanceData!['longitude'] as num).toDouble()
-                                                  ),
-                                                  width: 45,
-                                                  height: 45,
+                                                  point: (_attendanceData!['latitude'] != null && _attendanceData!['longitude'] != null)
+                                                      ? LatLng((_attendanceData!['latitude'] as num).toDouble(), (_attendanceData!['longitude'] as num).toDouble())
+                                                      : _eventLocation,
+                                                  width: 40.0,
+                                                  height: 40.0,
                                                   child: const Icon(
-                                                      Icons.location_pin,
-                                                      color: Colors.redAccent,
-                                                      size: 45),
+                                                      Icons.location_on,
+                                                      color: Colors.red,
+                                                      size: 40.0),
                                                 ),
                                               if (_currentPosition != null && _attendanceData == null)
                                                 Marker(
@@ -842,6 +877,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                                                               ? NetworkImage(
                                                                   _userAvatarUrl!)
                                                               : null,
+                                                      onBackgroundImageError: (exception, stackTrace) {},
                                                       child: _userAvatarUrl ==
                                                               null
                                                           ? const Icon(

@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AdminService {
@@ -16,7 +17,7 @@ class AdminService {
 
       return List<Map<String, dynamic>>.from(data);
     } catch (e) {
-      throw Exception('Failed to fetch members: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 
@@ -30,9 +31,9 @@ class AdminService {
       });
     } catch (e) {
       if (e is PostgrestException) {
-        throw Exception(e.message);
+        throw Exception(ErrorHelper.getFriendlyMessage(e));
       }
-      throw Exception('Failed to update status: $e');
+      throw Exception(ErrorHelper.getFriendlyMessage(e));
     }
   }
 

@@ -1,3 +1,4 @@
+import 'package:hima_ti_uniku/core/utils/error_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -72,7 +73,7 @@ class _RecapDetailScreenState extends State<RecapDetailScreen> {
       }
       if (mounted) setState(() { _data = data; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() { _error = e.toString(); _loading = false; });
+      if (mounted) setState(() { _error = ErrorHelper.getFriendlyMessage(e); _loading = false; });
     }
   }
 

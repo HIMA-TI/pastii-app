@@ -144,7 +144,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
-                              DateFormat('MMMM d, yyyy').format(checkInTime),
+                              DateFormat('dd MMMM yyyy', 'id').format(checkInTime),
                               style: TextStyle(color: Colors.grey[500], fontSize: 12),
                             ),
                           ],
@@ -153,7 +153,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(DateFormat('h:mm a').format(checkInTime),
+                          Text('${DateFormat('HH:mm').format(checkInTime)} WIB',
                               style: const TextStyle(fontWeight: FontWeight.bold)),
                           Text(
                             statusText,

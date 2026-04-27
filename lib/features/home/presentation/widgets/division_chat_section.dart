@@ -311,6 +311,7 @@ class _DivisionChatSectionState extends State<DivisionChatSection> {
                       return ListTile(
                         leading: CircleAvatar(
                           backgroundImage: profile['avatar_url'] != null ? NetworkImage(profile['avatar_url']) : null,
+                          onBackgroundImageError: (exception, stackTrace) {},
                           child: profile['avatar_url'] == null ? const Icon(Icons.person) : null,
                         ),
                         title: Text(profile['full_name'] ?? 'User'),

@@ -74,17 +74,20 @@ class HomeHeader extends ConsumerWidget {
                   height: 48,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    image: DecorationImage(
-                      image: NetworkImage(
-                        user?.userMetadata?['avatar_url'] ??
-                            user?.userMetadata?['picture'] ??
-                            'https://i.pravatar.cc/150?u=hima_ti',
-                      ),
-                      fit: BoxFit.cover,
-                    ),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.2),
                       width: 2,
+                    ),
+                  ),
+                  child: ClipOval(
+                    child: Image.network(
+                      user?.userMetadata?['avatar_url'] ??
+                          user?.userMetadata?['picture'] ??
+                          'https://i.pravatar.cc/150?u=hima_ti',
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const Icon(Icons.account_circle, size: 48, color: Colors.grey);
+                      },
                     ),
                   ),
                 ),

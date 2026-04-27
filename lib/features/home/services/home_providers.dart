@@ -19,9 +19,9 @@ final userDivisionProvider = FutureProvider.autoDispose<int?>((ref) {
 });
 
 // Provides today's events from the EventService
-final todayEventsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+final todayEventsProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   final service = ref.watch(eventServiceProvider);
-  return service.getTodayEvents();
+  return service.getTodayEventsStream();
 });
 
 // Provides the user's recent activity feed
